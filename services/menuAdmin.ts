@@ -11,6 +11,7 @@
  */
 
 import { API_BASE_URL } from '../constants/env';
+import { httpFetch } from './httpClient';
 import { getCrewToken } from './api';
 import * as ImageManipulator from 'expo-image-manipulator';
 
@@ -24,7 +25,7 @@ async function call<T>(
   if (!token) throw new Error('SESSION_EXPIRED');
   const hasBody = options?.body !== undefined;
 
-  const res = await fetch(`${API_BASE_URL}${BASE}${path}`, {
+  const res = await httpFetch(`${API_BASE_URL}${BASE}${path}`, {
     method: options?.method ?? 'GET',
     headers: {
       ...(hasBody ? { 'Content-Type': 'application/json' } : {}),

@@ -20,6 +20,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Updates from 'expo-updates';
 import { AppState, Platform } from 'react-native';
 import { API_BASE_URL } from '../constants/env';
+import { httpFetch } from './httpClient';
 import { getCrewToken } from './api';
 
 const STORAGE_KEY = 'quinckle.crashReports';
@@ -107,7 +108,7 @@ export async function flushCrashReports(): Promise<void> {
     const left: CrashReport[] = [];
     for (const report of pending) {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/crew/client-errors`, {
+        const res = await httpFetch(`${API_BASE_URL}/api/crew/client-errors`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify(report),
