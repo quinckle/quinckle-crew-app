@@ -12,7 +12,7 @@
  * UX ONLY — the server enforces every one of these independently.
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -23,6 +23,7 @@ import UpdateStatus from '../../components/ui/UpdateStatus';
 import { CAP, ROLE_COLOR_FALLBACK, type Capability } from '../../constants/capabilities';
 import { QuinckleColors, Spacing, Radius } from '../../constants/Colors';
 import { VoiceAlertsCard } from '../../components/ui/VoiceAlertsCard';
+import { GoOfflineSheet } from '../../components/offline/GoOfflineSheet';
 
 type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -96,6 +97,10 @@ export default function MoreScreen() {
     .filter(g => g.rows.length > 0);
 
   const showSwitch = can(CAP.KITCHEN) && can(CAP.TABLES);
+  // Go offline: floor staff only (the attendance-station phone and kitchen-only
+  // logins never see it). components/offline/GoOfflineSheet.
+  const showOffline = can(CAP.TABLES);
+  const [offlineOpen, setOfflineOpen] = useState(false);
   const inKitchen = role === 'cook';
   const initials = (staffInfo?.name ?? 'S').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
@@ -130,6 +135,22 @@ export default function MoreScreen() {
           </View>
           <Ionicons name="chevron-forward" size={17} color={QuinckleColors.textTertiary} />
         </TouchableOpacity>
+
+        {showOffline && (
+          <TouchableOpacity style={styles.offlineCard} onPress={() => setOfflineOpen(true)} activeOpacity={0.7}>
+            <View style={styles.row}>
+              <View style={styles.rowIcon}>
+                <Ionicons name="power-outline" size={18} color="white" />
+              </View>
+              <View style={styles.rowText}>
+                <Text style={styles.rowLabel}>Go offline</Text>
+                <Text style={styles.rowSub}>Stop orders, calls & alerts on this phone</Text>
+              </View>
+              {/* Never flips on a tap: it opens the sheet, which asks for a hold. */}
+              <View style={styles.switchTrack}><View style={styles.switchThumb} /></View>
+            </View>
+          </TouchableOpacity>
+        )}
 
         {showSwitch && (
           <TouchableOpacity
@@ -211,6 +232,8 @@ export default function MoreScreen() {
           <Text style={styles.logoutText}>Log out</Text>
         </TouchableOpacity>
       </ScrollView>
+
+      <GoOfflineSheet visible={offlineOpen} onClose={() => setOfflineOpen(false)} restaurantId={staffInfo?.restaurantId} />
     </View>
   );
 }
@@ -236,6 +259,13 @@ const styles = StyleSheet.create({
   profileText: { flex: 1, minWidth: 0 },
   profileName: { color: QuinckleColors.textPrimary, fontSize: 15, fontWeight: '600' },
   profileSub: { color: QuinckleColors.textTertiary, fontSize: 12, marginTop: 2 },
+
+  offlineCard: {
+    borderRadius: Radius.lg, borderWidth: 1, borderColor: QuinckleColors.border,
+    overflow: 'hidden', marginBottom: Spacing.lg,
+  },
+  switchTrack: { width: 40, height: 24, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.14)', justifyContent: 'center' },
+  switchThumb: { width: 18, height: 18, borderRadius: 9, backgroundColor: '#d4d4d8', marginLeft: 3 },
 
   switchRow: {
     flexDirection: 'row', alignItems: 'center', gap: Spacing.md,

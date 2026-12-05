@@ -28,3 +28,13 @@ export async function play(file: number): Promise<void> {
 export function playPaymentSuccess(): void {
   void play(require('../assets/audio/payment_success.wav'));
 }
+
+/** Three soft falling notes (E5→B4→G4) — this phone just went offline. */
+export function playGoOffline(): void {
+  void play(require('../assets/audio/go_offline.wav'));
+}
+
+/** Three rising notes (C5→E5→G5) — back online. */
+export function playGoOnline(): void {
+  void play(require('../assets/audio/go_online.wav'));
+}
