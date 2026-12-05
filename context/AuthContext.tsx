@@ -98,6 +98,21 @@ async function clearPersisted(): Promise<void> {
   } catch { /* non-fatal */ }
 }
 
+/**
+ * How long launch waits for the saved login. On some cheap POS terminals the
+ * Android Keystore behind SecureStore never answers (seen at Bong Boutique,
+ * 2026-12-05: frozen on the splash until app data was cleared). Past this the
+ * app carries on as signed out: a login screen beats a dead splash.
+ */
+const RESTORE_TIMEOUT_MS = 3000;
+
+function loadPersistedWithTimeout(): Promise<Persisted | null> {
+  return Promise.race([
+    loadPersisted(),
+    new Promise<null>(resolve => setTimeout(() => resolve(null), RESTORE_TIMEOUT_MS)),
+  ]);
+}
+
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [role, setRole] = useState<Role>(null);
   const [staffInfo, setStaffInfo] = useState<StaffInfo | null>(null);
@@ -105,8 +120,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [isRestoring, setIsRestoring] = useState(true);
 
   useEffect(() => {
-    loadPersisted()
+    let settled = false;
+    loadPersistedWithTimeout()
       .then(saved => {
+        if (settled) return;
         if (!saved?.crewToken || !saved.role) return;
         setRole(saved.role);
         setCrewTokenState(saved.crewToken);
@@ -119,7 +136,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         // so its foreground-service drain can run + stamp KOTs with the venue.
         setSinkContext({ authed: true, restaurantName: saved.staffInfo?.restaurantName ?? '' });
       })
-      .finally(() => setIsRestoring(false));
+      .finally(() => { settled = true; setIsRestoring(false); });
   }, []);
 
   useEffect(() => {

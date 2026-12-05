@@ -8,6 +8,11 @@
  *
  * The wordmark is one image split into three windows (Q / uinckle / Crew) with
  * overflow:hidden instead of clip-path.
+ *
+ * Every tween runs on the JS driver on purpose. On a POS terminal at Bong
+ * Boutique (2026-12-05) native-driver animations never started: the Q,
+ * "Crew" and the footer stayed invisible and only the JS-driven wipe showed.
+ * Six short tweens on an otherwise idle launch screen cost nothing.
  */
 
 import { useEffect, useRef } from 'react';
@@ -63,13 +68,12 @@ export function OrbitSplash() {
   useEffect(() => {
     const at = (ms: number, a: Animated.CompositeAnimation) => Animated.sequence([Animated.delay(ms), a]);
     const anim = Animated.parallel([
-      Animated.timing(orbit, { toValue: 1, duration: 850, easing: ease, useNativeDriver: true }),
-      at(730, Animated.timing(mark, { toValue: 1, duration: 400, easing: pop, useNativeDriver: true })),
-      at(1000, Animated.timing(slide, { toValue: 1, duration: 540, easing: snap, useNativeDriver: true })),
-      // Width can't run on the native driver; it's one short tween.
+      Animated.timing(orbit, { toValue: 1, duration: 850, easing: ease, useNativeDriver: false }),
+      at(730, Animated.timing(mark, { toValue: 1, duration: 400, easing: pop, useNativeDriver: false })),
+      at(1000, Animated.timing(slide, { toValue: 1, duration: 540, easing: snap, useNativeDriver: false })),
       at(1080, Animated.timing(wipe, { toValue: 1, duration: 540, easing: snap, useNativeDriver: false })),
-      at(1430, Animated.timing(sub, { toValue: 1, duration: 400, easing: Easing.out(Easing.quad), useNativeDriver: true })),
-      at(1550, Animated.timing(foot, { toValue: 1, duration: 400, easing: Easing.out(Easing.quad), useNativeDriver: true })),
+      at(1430, Animated.timing(sub, { toValue: 1, duration: 400, easing: Easing.out(Easing.quad), useNativeDriver: false })),
+      at(1550, Animated.timing(foot, { toValue: 1, duration: 400, easing: Easing.out(Easing.quad), useNativeDriver: false })),
     ]);
     anim.start();
     return () => { anim.stop(); };
