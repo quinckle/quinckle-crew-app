@@ -14,6 +14,7 @@ import { landingStackFor } from '../constants/capabilities';
 import { QuinckleColors } from '../constants/Colors';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const SPLASH_HARD_CAP_MS = 5000;
 
 export default function Index() {
   const { role, isRestoring, staffInfo } = useAuth();
@@ -31,12 +32,12 @@ export default function Index() {
         toValue: 1,
         tension: 10,
         friction: 5,
-        useNativeDriver: true,
+        useNativeDriver: false,
       }),
       Animated.timing(logoOpacity, {
         toValue: 1,
         duration: 800,
-        useNativeDriver: true,
+        useNativeDriver: false,
       }),
     ]).start();
 
@@ -48,8 +49,16 @@ export default function Index() {
     return () => clearTimeout(timer);
   }, [logoScale, logoOpacity]);
 
+  // Last resort: never sit on the splash longer than this, even if the saved
+  // login still hasn't loaded (AuthContext gives up after 3 s on its own).
+  const [restoreGaveUp, setRestoreGaveUp] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setRestoreGaveUp(true), SPLASH_HARD_CAP_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
   // Handle redirect only after splash is done AND navigation is ready
-  const isReady = rootNavigationState?.key && isSplashReady && !isRestoring;
+  const isReady = rootNavigationState?.key && isSplashReady && (!isRestoring || restoreGaveUp);
 
   // Route imperatively exactly once. This screen subscribes to
   // useRootNavigationState(), so it re-renders on every navigation. A
