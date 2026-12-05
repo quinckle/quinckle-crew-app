@@ -17,10 +17,24 @@ import { crewMyShift, type MyShift } from '../services/api';
 const ON_SHIFT: MyShift = { followsAttendance: false, onShift: true, since: null, alertsMuted: false };
 
 let state: MyShift = ON_SHIFT;
+/**
+ * Go offline (stores/goOffline) mutes the phone exactly like off shift does, so
+ * every existing "stay quiet?" check covers it without knowing about it.
+ */
+let offlineMuted = false;
+let snapshot: MyShift = ON_SHIFT;
 const listeners = new Set<() => void>();
 
 function emit() {
+  snapshot = offlineMuted && !state.alertsMuted ? { ...state, alertsMuted: true } : state;
   for (const l of listeners) l();
+}
+
+/** Called by stores/goOffline whenever this phone goes offline or online. */
+export function setOfflineMuted(muted: boolean): void {
+  if (muted === offlineMuted) return;
+  offlineMuted = muted;
+  emit();
 }
 
 function subscribe(l: () => void) {
@@ -29,7 +43,7 @@ function subscribe(l: () => void) {
 }
 
 function getSnapshot() {
-  return state;
+  return snapshot;
 }
 
 /** React hook: this phone's current shift state. */
@@ -39,7 +53,7 @@ export function useOffShift(): MyShift {
 
 /** For non-React code (notification handler, sound helpers): stay quiet? */
 export function alertsMuted(): boolean {
-  return state.alertsMuted;
+  return state.alertsMuted || offlineMuted;
 }
 
 let inFlight: Promise<void> | null = null;

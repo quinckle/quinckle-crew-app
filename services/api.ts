@@ -117,6 +117,8 @@ async function request<T>(
     // net, so carry it through and let the sheet re-render on the right number.
     if (typeof json.outstanding_total === 'number') err.outstanding_total = json.outstanding_total;
     if (Array.isArray(json.missing_order_ids)) err.missing_order_ids = json.missing_order_ids;
+    // Structured refusal details (e.g. Go offline: which printers, who's online).
+    if (json.details && typeof json.details === 'object') (err as Error & { details?: unknown }).details = json.details;
     throw err;
   }
   return json as T;
@@ -2496,6 +2498,30 @@ export type MyShift = {
 
 export const crewMyShift = {
   get: () => request<{ success: boolean; data: MyShift }>('GET', '/api/crew/me/shift', undefined, true),
+};
+
+/** Someone else at the venue, for the Go offline sheet and screen. */
+export type CrewMate = { id: string; name: string; since?: string };
+
+export type MyOffline = {
+  offline: boolean;
+  /** When they went offline, ISO; null while online. */
+  since: string | null;
+  /** Other floor staff online right now. */
+  online: CrewMate[];
+  /** Other floor staff who are offline, with since. */
+  offlineOthers: CrewMate[];
+};
+
+/**
+ * Go offline (GET|PUT /api/crew/me/offline). Going offline can be refused with
+ * err.code PRINTER_HOST (err.details.printers, .online), LAST_ONLINE
+ * (err.details.offlineOthers) or BUSY (someone else switching; retry).
+ */
+export const crewOffline = {
+  get: () => request<{ success: boolean; data: MyOffline }>('GET', '/api/crew/me/offline', undefined, true),
+  set: (offline: boolean, deviceId?: string | null) =>
+    request<{ success: boolean; data: MyOffline }>('PUT', '/api/crew/me/offline', { offline, deviceId: deviceId ?? null }, true),
 };
 
 /**

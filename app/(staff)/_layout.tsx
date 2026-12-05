@@ -7,6 +7,7 @@ import { PujaGreeting } from '../../components/ui/PujaGreeting';
 import { PlanStaffNotice } from '../../components/ui/PlanStaffNotice';
 import { StaffCallAlert } from '../../components/ui/StaffCallAlert';
 import { OffShiftPill } from '../../components/ui/OffShiftPill';
+import { OfflineGate } from '../../components/offline/OfflineGate';
 import { useAuth } from '../../context/AuthContext';
 import { useOffShiftSync } from '../../hooks/useOffShiftSync';
 import { useItemReadyToasts, dismissReady, clearReady } from '../../stores/itemReadyToast';
@@ -92,6 +93,10 @@ export default function StaffLayout() {
       {/* Call Staff — full-screen ringing alert over whatever screen is open. */}
       <StaffCallAlert />
       <OffShiftPill />
+
+      {/* Go offline: covers the whole app while this staffer is offline. Last,
+          so it sits above the Call Staff alert too. */}
+      <OfflineGate />
 
       <ItemReadyToast
         toasts={toasts}

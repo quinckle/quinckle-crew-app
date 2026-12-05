@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { QuinckleColors } from '../../constants/Colors';
 import { PujaGreeting } from '../../components/ui/PujaGreeting';
 import { OffShiftPill } from '../../components/ui/OffShiftPill';
+import { OfflineGate } from '../../components/offline/OfflineGate';
 import { useAuth } from '../../context/AuthContext';
 import { useOffShiftSync } from '../../hooks/useOffShiftSync';
 
@@ -34,6 +35,8 @@ export default function CookLayout() {
         <Stack.Screen name="profile" />
       </Stack>
       <OffShiftPill />
+      {/* Go offline (set from the floor Menu) still covers the app here. */}
+      <OfflineGate />
       <PujaGreeting />
     </View>
   );
