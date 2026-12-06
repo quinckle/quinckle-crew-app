@@ -36,6 +36,9 @@ const { spawnSync } = require('child_process');
 const APP_ROOT = path.join(__dirname, '..');
 const APP_JSON = path.join(APP_ROOT, 'app.json');
 const OUT_DIR = path.join('desktop', 'web-build');
+// `node export.js --dev` builds the desktop app against the DEV backends
+// (see constants/env.ts). Without it, the export talks to production.
+const DEV = process.argv.includes('--dev');
 
 const original = fs.readFileSync(APP_JSON); // Buffer — byte-exact restore
 let restored = false;
@@ -60,8 +63,13 @@ try {
   const result = spawnSync(
     'npx',
     ['expo', 'export', '--platform', 'web', '--output-dir', OUT_DIR],
-    { stdio: 'inherit', cwd: APP_ROOT },
+    {
+      stdio: 'inherit',
+      cwd: APP_ROOT,
+      env: { ...process.env, EXPO_PUBLIC_APP_VARIANT: DEV ? 'dev' : '' },
+    },
   );
+  if (result.status === 0) console.log(`\n  Desktop export built for ${DEV ? 'DEV backends' : 'PRODUCTION'}.\n`);
   restore();
 
   if (result.status !== 0) {

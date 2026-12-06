@@ -17,7 +17,9 @@
  */
 
 const ALLOWED_HOSTS = new Set(
-  (process.env.QUINCKLE_API_HOSTS || 'api.quinckle.com,main.quinckle.com')
+  (process.env.QUINCKLE_API_HOSTS ||
+    // production + the dev environment (DEV_ENVIRONMENT.md in the backend repo)
+    'api.quinckle.com,main.quinckle.com,quinckle-ops-dev.onrender.com,quinckle-partner-dev.onrender.com')
     .split(',').map((h) => h.trim()).filter(Boolean),
 );
 
