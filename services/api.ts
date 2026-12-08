@@ -1,5 +1,6 @@
 import { httpFetch } from './httpClient';
 import type { LoyaltyNudge } from './invoiceTemplate';
+import { notifyOrderPlaced } from './deviceSignals';
 import type { KotOrderedBy } from './kotTemplate';
 import { API_BASE_URL } from '../constants/env';
 import type { CancelReason } from '../constants/adjustmentReasons';
@@ -8,11 +9,11 @@ import type { Channel } from '../constants/channel';
 import type { StockBaseUnit, StockEntryUnit, WastageReason } from '../constants/stock';
 
 let _crewToken: string | null = null;
-let _on401: (() => void) | null = null;
+let _on401: ((code?: string) => void) | null = null;
 
 export function setCrewToken(token: string | null) { _crewToken = token; }
 export function getCrewToken() { return _crewToken; }
-export function setOn401Callback(cb: () => void) { _on401 = cb; }
+export function setOn401Callback(cb: (code?: string) => void) { _on401 = cb; }
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -94,9 +95,14 @@ async function request<T>(
     // normal errors instead. A bare 401 with no code (proxy/gateway) is treated
     // as a session failure, since staying on a dead token is worse.
     const code: string | undefined = json?.error?.code ?? json?.code;
-    const TOKEN_FAILURES = ['INVALID_ACCESS_TOKEN', 'INVALID_SESSION_TOKEN', 'SESSION_NOT_FOUND', 'UNAUTHORIZED'];
+    const TOKEN_FAILURES = [
+      'INVALID_ACCESS_TOKEN', 'INVALID_SESSION_TOKEN', 'SESSION_NOT_FOUND', 'UNAUTHORIZED',
+      // Device sign-in: the owner removed this person or this device, or
+      // signed this person out of a shared device. AuthContext shows why.
+      'STAFF_REMOVED', 'DEVICE_REVOKED', 'SIGNED_OUT',
+    ];
     if (useAuth && (!code || TOKEN_FAILURES.includes(code))) {
-      _on401?.();
+      _on401?.(code);
       throw new Error('SESSION_EXPIRED');
     }
     const rawMsg = json?.error?.message ?? json?.error ?? json?.message ?? 'Invalid OTP';
@@ -1089,7 +1095,7 @@ export const crewOrders = {
       '/api/crew/orders',
       { session_id: sessionId, items, ...(adjustments ? { adjustments } : {}) },
       true,
-    ),
+    ).then((r) => { notifyOrderPlaced(); return r; }),
 
   getTakeaway: (status?: string) =>
     request<{ data: TakeawayOrder[] }>(
@@ -2769,4 +2775,100 @@ export const crewEbill = {
     request<{ success: true; data: { message: EbillMessage; credits: EbillCredits } }>(
       'POST', `/api/crew/whatsapp/ebill/${encodeURIComponent(sessionId)}/send`, { phone, resend }, true,
     ).then(r => r.data),
+};
+
+
+// ── Device sign-in (docs/DEVICE_SIGNIN_PLAN.md in the backend repo) ───────────
+// A device is paired with the venue once and keeps a device secret; staff then
+// sign in on it with their PIN. The secret travels in X-Device-Token.
+
+export type DeviceKind = 'STATION' | 'SHARED' | 'PERSONAL';
+export type AutoLockMode = 'ORDER' | 'IDLE_2M' | 'NEVER';
+
+export interface PairedDevice {
+  id: string;
+  name: string;
+  kind: DeviceKind;
+  autoLock: AutoLockMode;
+  staffMemberId: string | null;
+}
+
+export interface DeviceVenue { id: string; name: string }
+
+export interface LockScreenStaff {
+  id: string;
+  name: string;
+  role: StaffRole;
+  designation: string | null;
+  designationColor: string | null;
+  photoUrl: string | null;
+  hasPin: boolean;
+}
+
+type RawUser = RawVerifyOtpResponse['data']['user'];
+
+function staffFromRaw(u: RawUser): StaffInfo {
+  return {
+    id: u.id, name: u.name, phone: u.phone, role: u.role, restaurantId: u.restaurant_id,
+    restaurantName: u.restaurant_name, photoUrl: u.photo_url, capabilities: u.capabilities,
+    designation: u.designation, designationColor: u.designationColor,
+  };
+}
+
+const dev = (deviceToken: string) => ({ 'X-Device-Token': deviceToken });
+
+export const crewDevice = {
+  /** This device asks to be paired; show `code` / `qr` until the owner approves. */
+  startPairing: (label: string, platform: string, appVersion?: string) =>
+    request<{ success: boolean; data: { pairingId: string; pollSecret: string; code: string; qr: string; expiresIn: number } }>(
+      'POST', '/api/crew/device/pairing/start', { label, platform, appVersion },
+    ).then((r) => r.data),
+
+  pollPairing: (pairingId: string, pollSecret: string) =>
+    request<{ success: boolean; data:
+      | { status: 'WAITING'; code: string }
+      | { status: 'EXPIRED' }
+      | { status: 'APPROVED'; deviceToken: string; device: PairedDevice; restaurant: DeviceVenue } }>(
+      'GET', `/api/crew/device/pairing/${encodeURIComponent(pairingId)}`, undefined, false, { 'X-Pairing-Secret': pollSecret },
+    ).then((r) => r.data),
+
+  /** Join with the code on the station's screen. */
+  join: (code: string, kind: 'SHARED' | 'PERSONAL', platform: string, appVersion?: string) =>
+    request<{ success: boolean; data: { deviceToken: string; device: PairedDevice; restaurant: DeviceVenue } }>(
+      'POST', '/api/crew/device/join', { code, kind, platform, appVersion },
+    ).then((r) => r.data),
+
+  /** A staff invite link opened on their own phone: joined and signed in at once. */
+  redeemInvite: async (token: string, platform: string, appVersion?: string) => {
+    const r = await request<{ success: boolean; data: {
+      deviceToken: string; device: PairedDevice; restaurant: DeviceVenue; needsPin: boolean; token: string; user: RawUser;
+    } }>('POST', '/api/crew/device/invite/redeem', { token, platform, appVersion });
+    const d = r.data;
+    return { deviceToken: d.deviceToken, device: d.device, restaurant: d.restaurant, needsPin: d.needsPin, crewToken: d.token, staff: staffFromRaw(d.user) };
+  },
+
+  me: (deviceToken: string) =>
+    request<{ success: boolean; data: { device: PairedDevice; restaurant: DeviceVenue; signedInStaffId: string | null; staff: LockScreenStaff[] } }>(
+      'GET', '/api/crew/device/me', undefined, false, dev(deviceToken),
+    ).then((r) => r.data),
+
+  signIn: async (deviceToken: string, staffId: string, pin: string) => {
+    const r = await request<{ success: boolean; data: { token: string; user: RawUser } }>(
+      'POST', '/api/crew/device/sign-in', { staffId, pin }, false, dev(deviceToken),
+    );
+    return { crewToken: r.data.token, staff: staffFromRaw(r.data.user) };
+  },
+
+  signOut: (deviceToken: string) =>
+    request<{ success: boolean }>('POST', '/api/crew/device/sign-out', {}, false, dev(deviceToken)),
+
+  /** Manager on the station: a 60-second code other tablets scan to join. */
+  joinCode: (deviceToken: string) =>
+    request<{ success: boolean; data: { code: string; qr: string; expiresIn: number } }>(
+      'POST', '/api/crew/device/join-code', {}, true, dev(deviceToken),
+    ).then((r) => r.data),
+
+  /** Set your PIN the first time, or change it with the current one. */
+  setPin: (pin: string, currentPin?: string) =>
+    request<{ success: boolean }>('POST', '/api/crew/device/pin', { pin, ...(currentPin ? { currentPin } : {}) }, true),
 };

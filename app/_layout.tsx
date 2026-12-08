@@ -13,6 +13,7 @@ import { isSpokenNewOrderNotification } from '@/services/voiceAlerts';
 import { alertsMuted } from '@/stores/offShift';
 import { installCrashReporting, setCrashRoute } from '@/services/crashReport';
 import CrashScreen from '@/components/ui/CrashScreen';
+import { AutoLockArea } from '@/components/device/AutoLock';
 
 // A screen that throws while rendering shows this instead of unmounting the
 // whole app onto a black background. See components/ui/CrashScreen.tsx.
@@ -76,6 +77,7 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: QuinckleColors.background }}>
       <AuthProvider>
         <StatusBar style="light" />
+        <AutoLockArea>
         <Stack
           screenOptions={{
             headerShown: false,
@@ -93,6 +95,7 @@ export default function RootLayout() {
             },
           }}
         />
+        </AutoLockArea>
         {/* "Updating Quinckle Crew" while a pushed update installs, instead of a blank reload. */}
         <OtaUpdateOverlay />
       </AuthProvider>
