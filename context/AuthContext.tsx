@@ -1,10 +1,11 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
-import { setCrewToken, setOn401Callback, crewAuth } from '../services/api';
-import type { StaffInfo } from '../services/api';
+import { setCrewToken, setOn401Callback, crewAuth, crewDevice } from '../services/api';
+import type { StaffInfo, PairedDevice, DeviceVenue } from '../services/api';
+import { setAuthNotice } from '../services/deviceSignals';
 import { hasAnyCapability, hasCapability, type Capability } from '../constants/capabilities';
 import { setRealtimeAuth, disconnectRealtime } from '../services/realtime';
 import { heartbeatCrewPushToken, registerCrewPushNotifications } from '../services/pushNotifications';
@@ -27,6 +28,20 @@ interface AuthContextType {
   /** UX gate only — the server enforces independently. Unknown answers yes. */
   can: (capability: Capability) => boolean;
   canAny: (capabilities: Capability[]) => boolean;
+
+  // ── Device sign-in ──
+  /** The venue device this app is paired as, or null (phone + OTP login). */
+  device: PairedDevice | null;
+  venue: DeviceVenue | null;
+  deviceToken: string | null;
+  /** Shared device showing the staff list; the last session stays alive underneath for printing. */
+  locked: boolean;
+  /** Save a freshly paired device and go to its lock screen. */
+  pairDevice: (deviceToken: string, device: PairedDevice, venue: DeviceVenue, opts?: { goToLock?: boolean }) => Promise<void>;
+  /** Hand a shared device to the next person (auto-lock, Switch staff). */
+  lock: () => void;
+  /** Forget the pairing on this device (it was removed, or "use a different account"). */
+  forgetDevice: (notice?: string) => void;
 }
 
 // SecureStore keeps the JWT in the iOS Keychain / Android Keystore — readable
@@ -37,6 +52,39 @@ interface AuthContextType {
 const TOKEN_KEY = 'crewToken';
 const STAFF_KEY = 'quinckle_crew_staff';
 const LEGACY_KEY = 'quinckle_crew_auth'; // pre-SEC-7 AsyncStorage blob
+// Device sign-in: the device secret is a credential (SecureStore); what it is
+// and whether it is locked are not (AsyncStorage).
+const DEVICE_TOKEN_KEY = 'crewDeviceToken';
+const DEVICE_KEY = 'quinckle_crew_device';
+const LOCKED_KEY = 'quinckle_crew_locked';
+
+interface SavedDevice { token: string; device: PairedDevice; venue: DeviceVenue; locked: boolean }
+
+async function loadDevice(): Promise<SavedDevice | null> {
+  try {
+    const [token, raw, locked] = await Promise.all([
+      SecureStore.getItemAsync(DEVICE_TOKEN_KEY),
+      AsyncStorage.getItem(DEVICE_KEY),
+      AsyncStorage.getItem(LOCKED_KEY),
+    ]);
+    if (!token || !raw) return null;
+    const { device, venue } = JSON.parse(raw) as { device: PairedDevice; venue: DeviceVenue };
+    return { token, device, venue, locked: locked === '1' };
+  } catch { return null; }
+}
+
+async function saveDevice(token: string, device: PairedDevice, venue: DeviceVenue): Promise<void> {
+  await SecureStore.setItemAsync(DEVICE_TOKEN_KEY, token);
+  await AsyncStorage.setItem(DEVICE_KEY, JSON.stringify({ device, venue }));
+}
+
+async function clearDevice(): Promise<void> {
+  await Promise.all([
+    SecureStore.deleteItemAsync(DEVICE_TOKEN_KEY).catch(() => {}),
+    AsyncStorage.removeItem(DEVICE_KEY).catch(() => {}),
+    AsyncStorage.removeItem(LOCKED_KEY).catch(() => {}),
+  ]);
+}
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -106,10 +154,10 @@ async function clearPersisted(): Promise<void> {
  */
 const RESTORE_TIMEOUT_MS = 3000;
 
-function loadPersistedWithTimeout(): Promise<Persisted | null> {
+function loadPersistedWithTimeout(): Promise<[Persisted | null, SavedDevice | null]> {
   return Promise.race([
-    loadPersisted(),
-    new Promise<null>(resolve => setTimeout(() => resolve(null), RESTORE_TIMEOUT_MS)),
+    Promise.all([loadPersisted(), loadDevice()]),
+    new Promise<[null, null]>(resolve => setTimeout(() => resolve([null, null]), RESTORE_TIMEOUT_MS)),
   ]);
 }
 
@@ -118,12 +166,26 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [staffInfo, setStaffInfo] = useState<StaffInfo | null>(null);
   const [crewToken, setCrewTokenState] = useState<string | null>(null);
   const [isRestoring, setIsRestoring] = useState(true);
+  const [device, setDevice] = useState<PairedDevice | null>(null);
+  const [venue, setVenue] = useState<DeviceVenue | null>(null);
+  const [deviceToken, setDeviceToken] = useState<string | null>(null);
+  const [locked, setLocked] = useState(false);
+  // The 401 callback is registered once; read live values through refs.
+  const live = useRef({ device, venue, deviceToken, staffInfo });
+  live.current = { device, venue, deviceToken, staffInfo };
 
   useEffect(() => {
     let settled = false;
     loadPersistedWithTimeout()
-      .then(saved => {
+      .then(([saved, savedDevice]) => {
         if (settled) return;
+        if (savedDevice) {
+          setDevice(savedDevice.device);
+          setVenue(savedDevice.venue);
+          setDeviceToken(savedDevice.token);
+          // A shared device always comes back to its lock screen after a restart.
+          setLocked(savedDevice.locked || (savedDevice.device.kind !== 'PERSONAL' && !saved?.crewToken));
+        }
         if (!saved?.crewToken || !saved.role) return;
         setRole(saved.role);
         setCrewTokenState(saved.crewToken);
@@ -174,6 +236,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     if (staff) setStaffInfo(staff);
     setSinkContext({ authed: true, restaurantName: staff?.restaurantName ?? '' });
     void persist(selectedRole, token ?? null, staff ?? null);
+    setLocked(false);
+    void AsyncStorage.removeItem(LOCKED_KEY).catch(() => {});
   };
 
   /**
@@ -189,7 +253,62 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     router.replace(nextRole === 'cook' ? '/(cook)' : '/(staff)');
   };
 
+  /** Drop the signed-in person but keep the device paired (and its printing). */
+  const endSession = (goTo: '/lock' | '/login') => {
+    disconnectRealtime();
+    setRole(null);
+    setStaffInfo(null);
+    setCrewTokenState(null);
+    setCrewToken(null);
+    void clearPersisted();
+    setLocked(false);
+    void AsyncStorage.removeItem(LOCKED_KEY).catch(() => {});
+    router.replace(goTo);
+  };
+
+  const pairDevice = async (token: string, d: PairedDevice, v: DeviceVenue, opts?: { goToLock?: boolean }) => {
+    await saveDevice(token, d, v);
+    setDeviceToken(token);
+    setDevice(d);
+    setVenue(v);
+    live.current = { ...live.current, device: d, venue: v, deviceToken: token };
+    if (opts?.goToLock !== false) router.replace('/lock');
+  };
+
+  // Shared devices only: show the staff list, keep the session alive underneath
+  // so the background print sink and realtime keep working until the next
+  // person signs in (their sign-in replaces this session on the server).
+  const lock = () => {
+    if (!live.current.device || live.current.device.kind === 'PERSONAL') return;
+    setLocked(true);
+    void AsyncStorage.setItem(LOCKED_KEY, '1').catch(() => {});
+    router.replace('/lock');
+  };
+
+  const forgetDevice = (notice?: string) => {
+    if (notice) setAuthNotice(notice);
+    setDevice(null);
+    setVenue(null);
+    setDeviceToken(null);
+    void clearDevice();
+    logoutToLogin();
+  };
+
+  // Sign out. On a paired device this ends the person's session on the server
+  // too and goes back to the lock screen; without a device it is the old logout.
   const logout = () => {
+    const { device: d, deviceToken: t } = live.current;
+    if (d && t) {
+      void crewDevice.signOut(t).catch(() => {});
+      setSinkContext({ authed: false });
+      void stopPrintSink();
+      endSession('/lock');
+      return;
+    }
+    logoutToLogin();
+  };
+
+  const logoutToLogin = () => {
     disconnectRealtime();
     // Signal the print sink to shut down its foreground service + notification.
     setSinkContext({ authed: false });
@@ -212,9 +331,26 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     });
   };
 
-  // Wire 401 → auto-logout
+  // Wire 401 → auto-logout, with the reason when the server gives one.
   useEffect(() => {
-    setOn401Callback(logout);
+    setOn401Callback((code?: string) => {
+      const { device: d, venue: v, staffInfo: s } = live.current;
+      if (code === 'DEVICE_REVOKED') {
+        forgetDevice(`This device was removed from ${v?.name ?? 'the venue'}.`);
+      } else if (code === 'SIGNED_OUT' && d) {
+        setAuthNotice('You were signed out of this device.');
+        endSession('/lock');
+      } else if (code === 'STAFF_REMOVED') {
+        setAuthNotice(`${s?.name ?? 'This staff member'} no longer has access.`);
+        if (d) endSession('/lock'); else logoutToLogin();
+      } else if (d) {
+        endSession('/lock');
+      } else {
+        logoutToLogin();
+      }
+    });
+    // Registered once on purpose: live values come through `live` (a ref).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Crew tokens live 30 days, so a partner granting or revoking a capability
@@ -273,6 +409,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     <AuthContext.Provider value={{
       role, staffInfo, crewToken, isRestoring, login, logout, setPhotoUrl,
       switchRole, capabilities, can, canAny,
+      device, venue, deviceToken, locked, pairDevice, lock, forgetDevice,
     }}>
       {children}
     </AuthContext.Provider>

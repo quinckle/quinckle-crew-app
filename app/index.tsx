@@ -10,7 +10,7 @@ import { QuinckleColors } from '../constants/Colors';
 const SPLASH_HARD_CAP_MS = 5000;
 
 export default function Index() {
-  const { role, isRestoring, staffInfo } = useAuth();
+  const { role, isRestoring, staffInfo, device, locked } = useAuth();
   const rootNavigationState = useRootNavigationState();
   const [isSplashReady, setIsSplashReady] = useState(false);
   
@@ -41,6 +41,12 @@ export default function Index() {
   useEffect(() => {
     if (!isReady || hasRedirected.current) return;
     hasRedirected.current = true;
+    // A paired venue device opens on its lock screen (staff list + PIN) when
+    // nobody is signed in or it was locked for the next person.
+    if (device && (role === null || locked)) {
+      router.replace('/lock');
+      return;
+    }
     if (role === null) {
       router.replace('/login');
       return;
@@ -51,7 +57,7 @@ export default function Index() {
     // they're unknown, so nothing changes against an older backend.
     const stack = landingStackFor(staffInfo?.capabilities, staffInfo?.role) ?? role;
     router.replace(stack === 'cook' ? '/(cook)' : '/(staff)');
-  }, [isReady, role, staffInfo?.capabilities, staffInfo?.role]);
+  }, [isReady, role, staffInfo?.capabilities, staffInfo?.role, device, locked]);
 
   return (
     <View style={styles.container}>

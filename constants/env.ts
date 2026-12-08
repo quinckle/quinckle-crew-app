@@ -23,7 +23,10 @@ const DEV_HOST = 'https://quinckle-ops-dev.onrender.com';
 // "dev"). The channel is baked into the native build, so an OTA bundle can't
 // change it: a Dev app always talks to the dev backend and a real Crew app
 // never does, whichever bundle it runs.
-export const IS_DEV_ENVIRONMENT = Updates.channel === 'dev';
+// A web or desktop build has no update channel, so its dev build sets
+// EXPO_PUBLIC_APP_VARIANT=dev instead (inlined by Metro). Phone builds never set it.
+export const IS_DEV_ENVIRONMENT =
+  Updates.channel === 'dev' || process.env.EXPO_PUBLIC_APP_VARIANT === 'dev';
 
 // Set to true when testing against the production backend from Expo Go.
 // Set to false only when running the backend locally on your machine.

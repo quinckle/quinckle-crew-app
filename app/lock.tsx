@@ -1,0 +1,206 @@
+/**
+ * The lock screen of a paired venue device: who's working? Tap your face,
+ * enter your 4-digit PIN. A personal phone shows only its owner.
+ *
+ * Locking keeps the previous session alive underneath (printing, realtime)
+ * until the next person signs in; their sign-in replaces it on the server.
+ */
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, AppState, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { router } from 'expo-router';
+import * as Haptics from 'expo-haptics';
+import { QuinckleColors, Spacing } from '../constants/Colors';
+import { crewDevice, type LockScreenStaff } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { landingStackFor } from '../constants/capabilities';
+import { takeAuthNotice } from '../services/deviceSignals';
+import { useResponsive } from '../hooks/useResponsive';
+import { Arrive, Avatar, DeviceScreen, Notice, PIN_LENGTH, PinDots, PinPad, deviceStyles as ds } from '../components/device/DeviceUI';
+
+const ROLE_LABEL: Record<string, string> = { ADMIN: 'Manager', CHEF: 'Kitchen', STEWARD: 'Staff', CASHIER: 'Cashier' };
+
+function useClock() {
+  const [now, setNow] = useState(new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 15_000);
+    return () => clearInterval(t);
+  }, []);
+  return now.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }).replace(/\s?(am|pm)$/i, '');
+}
+
+export default function LockScreen() {
+  const { device, venue, deviceToken, login, forgetDevice, pairDevice } = useAuth();
+  const { isWide, width } = useResponsive();
+  const clock = useClock();
+  const [staff, setStaff] = useState<LockScreenStaff[] | null>(null);
+  const [notice, setNotice] = useState<string | null>(() => takeAuthNotice());
+  const [picked, setPicked] = useState<LockScreenStaff | null>(null);
+  const [pin, setPin] = useState('');
+  const [message, setMessage] = useState('');
+  const [shake, setShake] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState('');
+
+  const load = useCallback(async () => {
+    if (!deviceToken) return;
+    try {
+      const me = await crewDevice.me(deviceToken);
+      setStaff(me.staff);
+      // The owner may have renamed this device or changed its auto-lock.
+      if (device && (me.device.autoLock !== device.autoLock || me.device.name !== device.name)) {
+        void pairDevice(deviceToken, me.device, me.restaurant, { goToLock: false });
+      }
+      setLoadError('');
+      if (me.device.kind === 'PERSONAL' && me.staff.length === 1) setPicked((p) => p ?? me.staff[0]);
+    } catch (e: any) {
+      if (e?.code === 'DEVICE_REVOKED') {
+        forgetDevice(`This device was removed from ${venue?.name ?? 'the venue'}.`);
+        return;
+      }
+      setLoadError(staff ? '' : 'Could not load staff. Check the internet.');
+    }
+  }, [deviceToken, forgetDevice, staff, venue?.name, device, pairDevice]);
+
+  useEffect(() => { void load(); }, [deviceToken]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') void load(); });
+    return () => sub.remove();
+  }, [load]);
+
+  useEffect(() => {
+    if (!device) router.replace('/login');
+  }, [device]);
+
+  const choose = (s: LockScreenStaff) => {
+    Haptics.selectionAsync();
+    setNotice(null);
+    setPin('');
+    setMessage(s.hasPin ? '' : 'No PIN yet. Set one on your own phone, or ask the owner to add you.');
+    setPicked(s);
+  };
+
+  const submit = async (full: string) => {
+    if (!picked || !deviceToken) return;
+    setBusy(true);
+    try {
+      const { crewToken, staff: info } = await crewDevice.signIn(deviceToken, picked.id, full);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      const stack = landingStackFor(info.capabilities, info.role);
+      login(stack, crewToken, info);
+      router.replace(stack === 'cook' ? '/(cook)' : '/(staff)');
+    } catch (e: any) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      setPin('');
+      setShake((n) => n + 1);
+      const code = e?.code;
+      if (code === 'PIN_LOCKED_OUT') setMessage('Too many tries. Ask a manager, or wait 15 minutes.');
+      else if (code === 'NO_PIN') setMessage('No PIN yet. Set one on your own phone, or ask the owner.');
+      else if (code === 'DEVICE_REVOKED') forgetDevice(`This device was removed from ${venue?.name ?? 'the venue'}.`);
+      else if (code === 'INVALID_PIN') setMessage('Wrong PIN. Try again.');
+      else setMessage(e?.message || 'Could not sign in. Check the internet.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onDigit = (d: string) => {
+    if (busy || !picked?.hasPin || pin.length >= PIN_LENGTH) return;
+    const next = pin + d;
+    setPin(next);
+    setMessage('');
+    if (next.length === PIN_LENGTH) void submit(next);
+  };
+
+  const columns = useMemo(() => (isWide ? 6 : width >= 600 ? 4 : 3), [isWide, width]);
+  const personal = device?.kind === 'PERSONAL';
+
+  // ── PIN entry ──
+  if (picked) {
+    const pad = <PinPad onDigit={onDigit} onDelete={() => setPin((p) => p.slice(0, -1))} disabled={busy || !picked.hasPin} />;
+    const who = (
+      <View style={st.whoCol}>
+        <Avatar name={picked.name} photoUrl={picked.photoUrl} size={92} />
+        <Text style={st.whoName}>{picked.name}</Text>
+        <Text style={[st.whoMsg, message && { color: QuinckleColors.danger }]}>
+          {message || (busy ? 'Signing in…' : 'Enter your PIN')}
+        </Text>
+        <PinDots length={pin.length} error={!!message && picked.hasPin} shakeKey={shake} />
+        {!personal && (
+          <TouchableOpacity onPress={() => { setPicked(null); setPin(''); setMessage(''); }} style={{ marginTop: Spacing.xl }}>
+            <Text style={st.notYou}>Not you?</Text>
+          </TouchableOpacity>
+        )}
+        {personal && (
+          <TouchableOpacity onPress={() => forgetDevice()} style={{ marginTop: Spacing.xl }}>
+            <Text style={st.notYou}>Use a different account</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    );
+    return (
+      <DeviceScreen style={st.center}>
+        <Arrive style={isWide ? st.pinWide : st.pinTall}>
+          {who}
+          {pad}
+        </Arrive>
+      </DeviceScreen>
+    );
+  }
+
+  // ── Who's working? ──
+  return (
+    <DeviceScreen>
+      <ScrollView contentContainerStyle={st.scroll} showsVerticalScrollIndicator={false}>
+        <Arrive style={st.top}>
+          <Text style={st.clock}>{clock}</Text>
+          <Text style={ds.sub}>{venue?.name ?? ''}{device ? ` · ${device.name}` : ''}</Text>
+        </Arrive>
+
+        {!!notice && <View style={st.noticeWrap}><Notice text={notice} /></View>}
+
+        <Text style={st.heading}>Who’s working?</Text>
+
+        {staff === null && !loadError && <ActivityIndicator color={QuinckleColors.textSecondary} style={{ marginTop: Spacing.xl }} />}
+        {!!loadError && <View style={st.noticeWrap}><Notice text={loadError} tone="error" /></View>}
+
+        {staff && (
+          <Arrive delay={100} style={[st.grid, { maxWidth: columns * 116 }]}>
+            {staff.map((s) => (
+              <TouchableOpacity
+                key={s.id}
+                onPress={() => choose(s)}
+                activeOpacity={0.7}
+                style={st.person}
+                accessibilityRole="button"
+                accessibilityLabel={`Sign in as ${s.name}`}
+              >
+                <Avatar name={s.name} photoUrl={s.photoUrl} size={72} />
+                <Text style={st.personName} numberOfLines={1}>{s.name.split(' ')[0]}</Text>
+                <Text style={st.personRole} numberOfLines={1}>{s.designation || ROLE_LABEL[s.role] || 'Staff'}</Text>
+              </TouchableOpacity>
+            ))}
+          </Arrive>
+        )}
+      </ScrollView>
+    </DeviceScreen>
+  );
+}
+
+const st = StyleSheet.create({
+  scroll: { alignItems: 'center', paddingBottom: Spacing.huge },
+  top: { alignItems: 'center', marginTop: Spacing.xxl },
+  clock: { color: QuinckleColors.textPrimary, fontSize: 64, fontWeight: '300', letterSpacing: -2, fontVariant: ['tabular-nums'] },
+  heading: { color: QuinckleColors.textPrimary, fontSize: 18, fontWeight: '600', marginTop: Spacing.huge, marginBottom: Spacing.xl },
+  noticeWrap: { marginTop: Spacing.xl, alignSelf: 'stretch', maxWidth: 520, width: '100%' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', rowGap: Spacing.xl },
+  person: { width: 116, alignItems: 'center', gap: 6 },
+  personName: { color: QuinckleColors.textPrimary, fontSize: 14, fontWeight: '600', marginTop: 4, maxWidth: 104 },
+  personRole: { color: QuinckleColors.textTertiary, fontSize: 11.5, maxWidth: 104 },
+  center: { justifyContent: 'center', alignItems: 'center' },
+  pinTall: { alignItems: 'center', gap: Spacing.huge },
+  pinWide: { flexDirection: 'row', alignItems: 'center', gap: 96 },
+  whoCol: { alignItems: 'center', gap: Spacing.md, width: 280 },
+  whoName: { color: QuinckleColors.textPrimary, fontSize: 24, fontWeight: '700', letterSpacing: -0.4 },
+  whoMsg: { color: QuinckleColors.textSecondary, fontSize: 14, minHeight: 20, textAlign: 'center' },
+  notYou: { color: QuinckleColors.textSecondary, fontSize: 14, fontWeight: '500' },
+});

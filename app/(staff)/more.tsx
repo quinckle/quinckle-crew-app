@@ -90,7 +90,8 @@ const GROUPS: Group[] = [
 
 export default function MoreScreen() {
   const insets = useSafeAreaInsets();
-  const { staffInfo, can, logout, switchRole, role } = useAuth();
+  const { staffInfo, can, logout, switchRole, role, device, lock } = useAuth();
+  const sharedDevice = !!device && device.kind !== 'PERSONAL';
 
   const groups = GROUPS
     .map(g => ({ ...g, rows: g.rows.filter(r => !r.cap || can(r.cap)) }))
@@ -149,6 +150,32 @@ export default function MoreScreen() {
               {/* Never flips on a tap: it opens the sheet, which asks for a hold. */}
               <View style={styles.switchTrack}><View style={styles.switchThumb} /></View>
             </View>
+          </TouchableOpacity>
+        )}
+
+        {/* Shared venue device: hand it to the next person (lock screen + PIN). */}
+        {sharedDevice && (
+          <TouchableOpacity style={styles.switchRow} onPress={lock} activeOpacity={0.7}>
+            <View style={styles.switchIcon}>
+              <Ionicons name="people-outline" size={18} color={QuinckleColors.primary} />
+            </View>
+            <View style={styles.rowText}>
+              <Text style={styles.rowLabel}>Switch staff</Text>
+              <Text style={styles.rowSub}>Lock this {device?.kind === 'STATION' ? 'station' : 'tablet'} for the next person</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={17} color={QuinckleColors.textTertiary} />
+          </TouchableOpacity>
+        )}
+        {sharedDevice && staffInfo?.role === 'ADMIN' && (
+          <TouchableOpacity style={styles.switchRow} onPress={() => router.push('/add-device')} activeOpacity={0.7}>
+            <View style={styles.switchIcon}>
+              <Ionicons name="qr-code-outline" size={18} color={QuinckleColors.primary} />
+            </View>
+            <View style={styles.rowText}>
+              <Text style={styles.rowLabel}>Add a device</Text>
+              <Text style={styles.rowSub}>A code new tablets scan to join</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={17} color={QuinckleColors.textTertiary} />
           </TouchableOpacity>
         )}
 

@@ -20,6 +20,7 @@ import { landingStackFor } from '../constants/capabilities';
 import { useResponsive } from '../hooks/useResponsive';
 import { AuthSplit } from '../components/auth/AuthSplit';
 import { AuthStack } from '../components/auth/AuthStack';
+import { takeAuthNotice } from '../services/deviceSignals';
 
 const OTP_LENGTH = 4;
 const BLINK_DURATION = 500;
@@ -40,6 +41,8 @@ type Step = 'welcome' | 'phone' | 'otp';
 export default function LoginScreen() {
   const { isWide } = useResponsive();
   const { login } = useAuth();
+  // e.g. "This device was removed from …" after the owner removed it.
+  const [authNotice] = useState(() => takeAuthNotice());
 
   const [step, setStep] = useState<Step>('welcome');
   const [phone, setPhone] = useState('');
@@ -227,12 +230,29 @@ export default function LoginScreen() {
         <Text style={styles.greetingSubtitle}>Manage your floor seamlessly.</Text>
       </View>
 
+      {/* Device sign-in: a venue device is paired once by the owner, then staff
+          sign in with a PIN. Phone + OTP stays for anyone not on a paired device. */}
+      {!!authNotice && (
+        <View style={styles.noticeBox}>
+          <Text style={styles.noticeText}>{authNotice}</Text>
+        </View>
+      )}
       <TouchableOpacity
         style={styles.ctaButton}
-        onPress={handleGetStarted}
+        onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); router.push('/device-setup'); }}
         activeOpacity={0.85}
       >
-        <Text style={styles.ctaText}>Get Started</Text>
+        <Text style={styles.ctaText}>Set up this device</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={styles.ghostButton}
+        onPress={handleGetStarted}
+        activeOpacity={0.75}
+      >
+        <Text style={styles.ghostText}>Sign in with phone number</Text>
+      </TouchableOpacity>
+      <TouchableOpacity onPress={() => router.push('/invite')} activeOpacity={0.7} style={styles.inviteLinkRow}>
+        <Text style={styles.inviteLink}>I have an invite link</Text>
       </TouchableOpacity>
 
       <Text style={styles.termsText}>
@@ -464,6 +484,33 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     letterSpacing: 0.2,
   },
+
+  ghostButton: {
+    borderRadius: Radius.lg,
+    height: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: QuinckleColors.borderStrong,
+    marginBottom: Spacing.md,
+  },
+  ghostText: {
+    color: QuinckleColors.textPrimary,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  inviteLinkRow: { alignSelf: 'center', paddingVertical: Spacing.sm, marginBottom: Spacing.md },
+  inviteLink: { color: QuinckleColors.textSecondary, fontSize: 14, fontWeight: '500' },
+  noticeBox: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 10,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: QuinckleColors.borderStrong,
+    backgroundColor: QuinckleColors.surfaceElevated,
+    marginBottom: Spacing.md,
+  },
+  noticeText: { color: QuinckleColors.textPrimary, fontSize: 13.5, fontWeight: '600' },
 
   termsText: {
     textAlign: 'center',
