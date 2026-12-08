@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
-import * as SecureStore from 'expo-secure-store';
+import { deleteSecure, getSecure, setSecure } from '../services/secureKV';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { setCrewToken, setOn401Callback, crewAuth, crewDevice } from '../services/api';
@@ -63,7 +63,7 @@ interface SavedDevice { token: string; device: PairedDevice; venue: DeviceVenue;
 async function loadDevice(): Promise<SavedDevice | null> {
   try {
     const [token, raw, locked] = await Promise.all([
-      SecureStore.getItemAsync(DEVICE_TOKEN_KEY),
+      getSecure(DEVICE_TOKEN_KEY),
       AsyncStorage.getItem(DEVICE_KEY),
       AsyncStorage.getItem(LOCKED_KEY),
     ]);
@@ -74,13 +74,13 @@ async function loadDevice(): Promise<SavedDevice | null> {
 }
 
 async function saveDevice(token: string, device: PairedDevice, venue: DeviceVenue): Promise<void> {
-  await SecureStore.setItemAsync(DEVICE_TOKEN_KEY, token);
+  await setSecure(DEVICE_TOKEN_KEY, token);
   await AsyncStorage.setItem(DEVICE_KEY, JSON.stringify({ device, venue }));
 }
 
 async function clearDevice(): Promise<void> {
   await Promise.all([
-    SecureStore.deleteItemAsync(DEVICE_TOKEN_KEY).catch(() => {}),
+    deleteSecure(DEVICE_TOKEN_KEY).catch(() => {}),
     AsyncStorage.removeItem(DEVICE_KEY).catch(() => {}),
     AsyncStorage.removeItem(LOCKED_KEY).catch(() => {}),
   ]);
@@ -97,7 +97,7 @@ interface Persisted {
 async function loadPersisted(): Promise<Persisted | null> {
   try {
     const [token, staffRaw] = await Promise.all([
-      SecureStore.getItemAsync(TOKEN_KEY),
+      getSecure(TOKEN_KEY),
       AsyncStorage.getItem(STAFF_KEY),
     ]);
     if (token && staffRaw) {
@@ -111,7 +111,7 @@ async function loadPersisted(): Promise<Persisted | null> {
     if (legacy) {
       const parsed = JSON.parse(legacy);
       if (parsed?.crewToken && parsed?.role) {
-        await SecureStore.setItemAsync(TOKEN_KEY, parsed.crewToken);
+        await setSecure(TOKEN_KEY, parsed.crewToken);
         await AsyncStorage.setItem(STAFF_KEY, JSON.stringify({
           role: parsed.role,
           staffInfo: parsed.staffInfo ?? null,
@@ -130,8 +130,8 @@ async function loadPersisted(): Promise<Persisted | null> {
 
 async function persist(role: Role, token: string | null, staffInfo: StaffInfo | null): Promise<void> {
   try {
-    if (token) await SecureStore.setItemAsync(TOKEN_KEY, token);
-    else await SecureStore.deleteItemAsync(TOKEN_KEY);
+    if (token) await setSecure(TOKEN_KEY, token);
+    else await deleteSecure(TOKEN_KEY);
     await AsyncStorage.setItem(STAFF_KEY, JSON.stringify({ role, staffInfo }));
   } catch { /* non-fatal; in-memory state still works for this session */ }
 }
@@ -139,7 +139,7 @@ async function persist(role: Role, token: string | null, staffInfo: StaffInfo | 
 async function clearPersisted(): Promise<void> {
   try {
     await Promise.all([
-      SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {}),
+      deleteSecure(TOKEN_KEY).catch(() => {}),
       AsyncStorage.removeItem(STAFF_KEY).catch(() => {}),
       AsyncStorage.removeItem(LEGACY_KEY).catch(() => {}),
     ]);
