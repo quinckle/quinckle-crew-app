@@ -4,18 +4,18 @@
  * opens its lock screen. See docs/DEVICE_SIGNIN_PLAN.md in the backend repo.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Platform, StyleSheet, Text, View } from 'react-native';
+import { Animated, AppState, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { router } from 'expo-router';
 import QRCode from 'react-native-qrcode-svg';
 import * as Haptics from 'expo-haptics';
 import Constants from 'expo-constants';
 import { QuinckleColors, Radius, Spacing } from '../constants/Colors';
 import { crewDevice } from '../services/api';
+import { listenPairing } from '../services/deviceRealtime';
 import { useAuth } from '../context/AuthContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { Arrive, BackRow, DeviceScreen, GhostButton, Notice, deviceStyles as ds } from '../components/device/DeviceUI';
 
-const POLL_MS = 2000;
 
 export function deviceLabel(): string {
   if (Platform.OS === 'web') return 'Computer';
@@ -32,6 +32,7 @@ export default function DeviceSetup() {
   const [error, setError] = useState('');
   const [approved, setApproved] = useState<string | null>(null);
   const alive = useRef(true);
+  const claiming = useRef(false);
   const pulse = useRef(new Animated.Value(0.35)).current;
 
   useEffect(() => {
@@ -59,25 +60,33 @@ export default function DeviceSetup() {
     return () => { alive.current = false; };
   }, [start]);
 
+  // One check: did the owner approve? Called when "approved" arrives, and as a
+  // catch-up on reconnect, on app-open and from "Check again" — never on a timer.
+  const claim = useCallback(async () => {
+    if (!pairing || approved || claiming.current) return;
+    claiming.current = true;
+    try {
+      const r = await crewDevice.pollPairing(pairing.id, pairing.secret);
+      if (!alive.current) return;
+      if (r.status === 'APPROVED') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        setApproved(r.restaurant.name);
+        setTimeout(() => { void pairDevice(r.deviceToken, r.device, r.restaurant); }, 1400);
+      } else if (r.status === 'EXPIRED') {
+        void start(); // a fresh code; the old one ran out after 10 minutes
+      }
+    } catch { /* offline: the next reconnect / app-open checks again */ } finally {
+      claiming.current = false;
+    }
+  }, [pairing, approved, pairDevice, start]);
+
+  // Push, not poll: listen on this pairing's own channel.
   useEffect(() => {
     if (!pairing || approved) return;
-    const t = setInterval(async () => {
-      try {
-        const r = await crewDevice.pollPairing(pairing.id, pairing.secret);
-        if (!alive.current) return;
-        if (r.status === 'APPROVED') {
-          clearInterval(t);
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          setApproved(r.restaurant.name);
-          setTimeout(() => { void pairDevice(r.deviceToken, r.device, r.restaurant); }, 1400);
-        } else if (r.status === 'EXPIRED') {
-          clearInterval(t);
-          void start(); // a fresh code; the old one ran out after 10 minutes
-        }
-      } catch { /* keep polling through a blip */ }
-    }, POLL_MS);
-    return () => clearInterval(t);
-  }, [pairing, approved, pairDevice, start]);
+    const stop = listenPairing(pairing.id, pairing.secret, () => void claim(), () => void claim());
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') void claim(); });
+    return () => { stop(); sub.remove(); };
+  }, [pairing, approved, claim]);
 
   if (approved) {
     return (
@@ -112,6 +121,11 @@ export default function DeviceSetup() {
             <View style={st.waitRow}>
               <Animated.View style={[st.waitDot, { opacity: pulse }]} />
               <Text style={st.waitText}>{pairing ? 'Waiting for the owner…' : 'Getting a code…'}</Text>
+              {pairing && (
+                <TouchableOpacity onPress={() => void claim()} hitSlop={8}>
+                  <Text style={st.checkAgain}>Check again</Text>
+                </TouchableOpacity>
+              )}
             </View>
           )}
           {!!error && <Notice text={error} tone="error" />}
@@ -140,6 +154,7 @@ const st = StyleSheet.create({
   waitRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginTop: Spacing.sm },
   waitDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: QuinckleColors.primary },
   waitText: { color: QuinckleColors.textSecondary, fontSize: 13.5 },
+  checkAgain: { color: QuinckleColors.textTertiary, fontSize: 13, marginLeft: Spacing.sm, textDecorationLine: 'underline' },
   qrCard: { alignSelf: 'center', padding: 16, borderRadius: Radius.xl, backgroundColor: '#FAFAFA' },
   footer: { gap: Spacing.sm },
   center: { justifyContent: 'center', alignItems: 'center' },

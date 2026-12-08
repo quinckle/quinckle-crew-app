@@ -6,6 +6,7 @@ import { router } from 'expo-router';
 import { setCrewToken, setOn401Callback, crewAuth, crewDevice } from '../services/api';
 import type { StaffInfo, PairedDevice, DeviceVenue } from '../services/api';
 import { setAuthNotice } from '../services/deviceSignals';
+import { listenDevice } from '../services/deviceRealtime';
 import { hasAnyCapability, hasCapability, type Capability } from '../constants/capabilities';
 import { setRealtimeAuth, disconnectRealtime } from '../services/realtime';
 import { heartbeatCrewPushToken, registerCrewPushNotifications } from '../services/pushNotifications';
@@ -330,6 +331,52 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       return next;
     });
   };
+
+  // Device sign-in, live: removed / signed out / settings changed arrive as
+  // pushes on this device's own channel (no polling). On reconnect we check
+  // once, since Ably's rewind only covers the last couple of minutes.
+  useEffect(() => {
+    if (!device || !deviceToken || !venue) return;
+    const stop = listenDevice(
+      deviceToken,
+      device.id,
+      venue.id,
+      (e) => {
+        const current = live.current.staffInfo;
+        if (e.name === 'revoked') {
+          forgetDevice(`This device was removed from ${live.current.venue?.name ?? 'the venue'}.`);
+        } else if (e.name === 'signed_out') {
+          // Rewind can replay an older sign-out: act only if it was this person.
+          if (current && e.data.staffId === current.id) {
+            setAuthNotice('You were signed out of this device.');
+            endSession('/lock');
+          }
+        } else if (e.name === 'staff_removed') {
+          if (current && e.data.staffId === current.id) {
+            setAuthNotice(`${current.name} no longer has access.`);
+            endSession('/lock');
+          }
+        } else if (e.name === 'updated') {
+          const d = live.current.device;
+          if (!d) return;
+          const next = { ...d, ...(e.data.name ? { name: e.data.name } : {}), ...(e.data.autoLock ? { autoLock: e.data.autoLock as PairedDevice['autoLock'] } : {}) };
+          setDevice(next);
+          void saveDevice(deviceToken, next, venue).catch(() => {});
+        }
+      },
+      () => {
+        // Back online after a gap: one check each. A removed device or person
+        // gets a 401 here, which the 401 handler turns into the right screen.
+        void crewDevice.me(deviceToken).catch((err: any) => {
+          if (err?.code === 'DEVICE_REVOKED') forgetDevice(`This device was removed from ${live.current.venue?.name ?? 'the venue'}.`);
+        });
+        if (live.current.staffInfo) void crewAuth.getProfile().catch(() => {});
+      },
+    );
+    return stop;
+    // Listen per paired device; handlers read live values through `live`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [device?.id, deviceToken, venue?.id]);
 
   // Wire 401 → auto-logout, with the reason when the server gives one.
   useEffect(() => {

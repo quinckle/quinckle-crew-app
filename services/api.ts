@@ -2831,6 +2831,18 @@ export const crewDevice = {
       'GET', `/api/crew/device/pairing/${encodeURIComponent(pairingId)}`, undefined, false, { 'X-Pairing-Secret': pollSecret },
     ).then((r) => r.data),
 
+  /** Ably token for a device still pairing: hears "approved" on its pairing channel. */
+  pairingRealtimeToken: (pairingId: string, pollSecret: string) =>
+    request<{ success: boolean; data: { tokenRequest: unknown } }>(
+      'POST', `/api/crew/device/pairing/${encodeURIComponent(pairingId)}/realtime-token`, {}, false, { 'X-Pairing-Secret': pollSecret },
+    ).then((r) => r.data.tokenRequest),
+
+  /** Ably token for a paired device: its own channel + presence for the Online dot. */
+  realtimeToken: (deviceToken: string) =>
+    request<{ success: boolean; data: { tokenRequest: unknown } }>(
+      'POST', '/api/crew/device/realtime-token', {}, false, dev(deviceToken),
+    ).then((r) => r.data.tokenRequest),
+
   /** Join with the code on the station's screen. */
   join: (code: string, kind: 'SHARED' | 'PERSONAL', platform: string, appVersion?: string) =>
     request<{ success: boolean; data: { deviceToken: string; device: PairedDevice; restaurant: DeviceVenue } }>(
