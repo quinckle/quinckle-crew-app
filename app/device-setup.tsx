@@ -108,11 +108,14 @@ export default function DeviceSetup() {
               <Text style={st.code} selectable>{prettyCode(pairing.code)}</Text>
             </View>
           )}
-          <View style={st.waitRow}>
-            <Animated.View style={[st.waitDot, { opacity: pulse }]} />
-            <Text style={st.waitText}>{pairing ? 'Waiting for the owner…' : 'Getting a code…'}</Text>
-          </View>
+          {!error && (
+            <View style={st.waitRow}>
+              <Animated.View style={[st.waitDot, { opacity: pulse }]} />
+              <Text style={st.waitText}>{pairing ? 'Waiting for the owner…' : 'Getting a code…'}</Text>
+            </View>
+          )}
           {!!error && <Notice text={error} tone="error" />}
+          {!!error && <GhostButton label="Try again" onPress={() => void start()} />}
         </Arrive>
 
         <Arrive delay={120} style={st.qrCard}>
