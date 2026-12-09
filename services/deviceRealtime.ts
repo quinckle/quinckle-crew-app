@@ -63,7 +63,8 @@ export function listenPairing(
     if (stopped) { c.stop(); return; }
     stop = c.stop;
     const ch = c.client.channels.get(`pairing:${pairingId}`, { params: { rewind: '1' } });
-    ch.subscribe('approved', () => onApproved());
+    // subscribe rejects with "Connection closed" if the screen is left before it attaches.
+    ch.subscribe('approved', () => onApproved()).catch(() => {});
   });
   return () => { stopped = true; stop(); };
 }
@@ -88,7 +89,7 @@ export function listenDevice(
     if (stopped) { c.stop(); return; }
     stop = c.stop;
     const ch = c.client.channels.get(`device:${deviceId}`, { params: { rewind: '1' } });
-    ch.subscribe((msg: { name: string; data: any }) => onEvent({ name: msg.name, data: msg.data ?? {} } as DeviceEvent));
+    ch.subscribe((msg: { name: string; data: any }) => onEvent({ name: msg.name, data: msg.data ?? {} } as DeviceEvent)).catch(() => {});
     // Present on the venue's devices channel → Partner shows this device Online.
     c.client.channels.get(`devices:${restaurantId}`).presence.enter({ deviceId }).catch(() => {});
   });

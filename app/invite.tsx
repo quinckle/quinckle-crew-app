@@ -4,7 +4,9 @@
  * The phone becomes that person's own device, already signed in.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, TextInput } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import Constants from 'expo-constants';
@@ -12,7 +14,10 @@ import { QuinckleColors, Radius, Spacing } from '../constants/Colors';
 import { crewDevice } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { landingStackFor } from '../constants/capabilities';
-import { Arrive, Avatar, BackRow, DeviceScreen, Notice, PrimaryButton, deviceStyles as ds } from '../components/device/DeviceUI';
+import { useResponsive } from '../hooks/useResponsive';
+import { SuccessTick } from '../components/auth/SuccessTick';
+import { authStyles as au } from '../components/auth/authStyles';
+import { Arrive, BackRow, DeviceScreen } from '../components/device/DeviceUI';
 
 /** Accepts the whole link (…/join/qin_… or …?t=qin_…) or just the token. */
 function tokenFrom(raw: string): string | null {
@@ -20,7 +25,13 @@ function tokenFrom(raw: string): string | null {
   return m ? m[0] : null;
 }
 
-export default function Invite() {
+/** `onBack` is set when this is shown inside the sign-in page, not as its own screen. */
+export default function Invite({ onBack, onJoined }: { onBack?: () => void; onJoined?: () => void }) {
+  const embedded = !!onBack;
+  const { isWide } = useResponsive();
+  const insets = useSafeAreaInsets();
+  const [focused, setFocused] = useState(false);
+  const Screen = embedded ? View : DeviceScreen;
   const params = useLocalSearchParams<{ t?: string }>();
   const { pairDevice, login } = useAuth();
   const [text, setText] = useState(params.t ?? '');
@@ -41,6 +52,7 @@ export default function Invite() {
       login(stack, r.crewToken, r.staff);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setWelcome({ name: r.staff.name.split(' ')[0], venue: r.restaurant.name });
+      onJoined?.();
       setTimeout(() => {
         if (r.needsPin) router.replace('/set-pin');
         else router.replace(stack === 'cook' ? '/(cook)' : '/(staff)');
@@ -62,45 +74,74 @@ export default function Invite() {
 
   if (welcome) {
     return (
-      <DeviceScreen style={st.center}>
+      <Screen style={embedded ? st.centerCol : st.center}>
         <Arrive style={st.centerCol}>
-          <Avatar name={welcome.name} size={84} />
-          <Text style={[ds.title, { textAlign: 'center' }]}>Welcome, {welcome.name}</Text>
-          <Text style={[ds.sub, { textAlign: 'center' }]}>{welcome.venue}</Text>
+          <SuccessTick />
+          <Text style={[au.title, isWide && au.titleWide, { marginTop: Spacing.xl }]}>Welcome, {welcome.name}</Text>
+          <Text style={[au.subtitle, isWide && au.subtitleWide]}>You’re signed in at {welcome.venue}.</Text>
         </Arrive>
-      </DeviceScreen>
+      </Screen>
     );
   }
 
+  const off = !text.trim() || busy;
+
   return (
-    <DeviceScreen>
-      <BackRow onPress={() => router.replace('/login')} />
-      <Arrive style={st.body}>
-        <Text style={ds.title}>Join with an invite</Text>
-        <Text style={ds.sub}>Open the link your manager sent you, or paste it here.</Text>
-        <TextInput
-          value={text}
-          onChangeText={setText}
-          placeholder="https://quinckle.com/join/…"
-          placeholderTextColor={QuinckleColors.textMuted}
-          autoCapitalize="none"
-          autoCorrect={false}
-          style={st.input}
-        />
-        {!!error && <Notice text={error} tone="error" />}
+    <Screen>
+      {/* Inside the sign-in page, that page places Back in its own corner. */}
+      {!embedded && (
+        <View style={[st.corner, { top: insets.top + Spacing.sm }]}>
+          <BackRow onPress={() => router.replace('/login')} />
+        </View>
+      )}
+      <Arrive>
+        <View style={[au.header, isWide ? au.headerWide : au.headerNarrow]}>
+          <Text style={[au.title, isWide && au.titleWide]}>Join with an invite</Text>
+          <Text style={[au.subtitle, isWide && au.subtitleWide]}>{'Open the link your manager sent you,\nor paste it here.'}</Text>
+        </View>
+        <View style={au.form}>
+          <TextInput
+            value={text}
+            onChangeText={(v) => { setText(v); setError(''); }}
+            placeholder="https://quinckle.com/join/…"
+            placeholderTextColor={QuinckleColors.textMuted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoFocus={!params.t}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            onSubmitEditing={() => { if (!off) void redeem(text); }}
+            style={[st.input, focused && st.inputFocused]}
+          />
+          {!!error && (
+            <View style={au.errorRow}>
+              <Ionicons name="alert-circle" size={16} color={QuinckleColors.danger} />
+              <Text style={au.errorText}>{error}</Text>
+            </View>
+          )}
+          <TouchableOpacity
+            style={[au.cta, off && au.ctaDisabled]}
+            onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); void redeem(text); }}
+            activeOpacity={0.85}
+            disabled={off}
+            accessibilityRole="button"
+          >
+            {busy ? <ActivityIndicator color="#fff" size="small" /> : <Text style={au.ctaText}>Join</Text>}
+          </TouchableOpacity>
+        </View>
       </Arrive>
-      <PrimaryButton label="Join" onPress={() => redeem(text)} busy={busy} disabled={!text.trim()} />
-    </DeviceScreen>
+    </Screen>
   );
 }
 
 const st = StyleSheet.create({
-  body: { flex: 1, gap: Spacing.md, paddingTop: Spacing.lg },
+  corner: { position: 'absolute', left: Spacing.xl, zIndex: 1 },
   input: {
-    height: 52, borderRadius: Radius.md, borderWidth: 1, borderColor: QuinckleColors.borderStrong,
-    backgroundColor: QuinckleColors.surfaceElevated, color: QuinckleColors.textPrimary, fontSize: 15,
-    paddingHorizontal: Spacing.md, marginTop: Spacing.sm,
+    height: 60, borderRadius: Radius.lg, borderWidth: 1, borderColor: QuinckleColors.border,
+    backgroundColor: QuinckleColors.surfaceMuted, color: QuinckleColors.textPrimary, fontSize: 15,
+    paddingHorizontal: Spacing.lg, marginBottom: Spacing.lg,
   },
+  inputFocused: { borderColor: QuinckleColors.primary },
   center: { justifyContent: 'center', alignItems: 'center' },
-  centerCol: { alignItems: 'center', gap: Spacing.md },
+  centerCol: { alignItems: 'center' },
 });

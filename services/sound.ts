@@ -29,6 +29,11 @@ export function playPaymentSuccess(): void {
   void play(require('../assets/audio/payment_success.wav'));
 }
 
+/** One bright bell ting — a device paired or a person signed in. */
+export function playSuccessTing(): void {
+  void play(require('../assets/audio/success_ting.wav'));
+}
+
 /** Three soft falling notes (E5→B4→G4) — this phone just went offline. */
 export function playGoOffline(): void {
   void play(require('../assets/audio/go_offline.wav'));

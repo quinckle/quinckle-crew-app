@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QuinckleColors, Radius, Spacing } from '../../constants/Colors';
+import { AuthBackground } from './AuthBackground';
 import { FeatureCarousel } from './FeatureCarousel';
 
 const COLLAPSE_MS = 420;
@@ -24,9 +25,11 @@ type Props = {
   align?: 'bottom' | 'top';
   /** false to swipe the hero pane away and let the form take the full height. */
   showHero?: boolean;
+  /** Pinned to the top-left of the screen, e.g. Back. */
+  corner?: React.ReactNode;
 };
 
-export function AuthStack({ children, align = 'bottom', showHero = true }: Props) {
+export function AuthStack({ children, align = 'bottom', showHero = true, corner }: Props) {
   const insets = useSafeAreaInsets();
   // Force the exact device width — guards against this column inheriting a
   // shrunk cross-axis size from an ancestor after an orientation change.
@@ -59,6 +62,7 @@ export function AuthStack({ children, align = 'bottom', showHero = true }: Props
         ]}
         pointerEvents={showHero ? 'auto' : 'none'}
       >
+        <AuthBackground />
         <FeatureCarousel />
       </Animated.View>
 
@@ -71,6 +75,7 @@ export function AuthStack({ children, align = 'bottom', showHero = true }: Props
       >
         <View style={styles.formInner}>{children}</View>
       </View>
+      {!!corner && <View style={[styles.corner, { top: insets.top + Spacing.sm }]}>{corner}</View>}
     </View>
   );
 }
@@ -112,6 +117,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     paddingTop: Spacing.xxl,
   },
+  corner: { position: 'absolute', left: Spacing.lg },
   formInner: {
     width: '100%',
     maxWidth: 420,

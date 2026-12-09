@@ -4,7 +4,8 @@
  * changes every minute and only a signed-in manager can open it.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Animated, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
@@ -12,7 +13,11 @@ import Constants from 'expo-constants';
 import { QuinckleColors, Radius, Spacing } from '../constants/Colors';
 import { crewDevice } from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import { Arrive, BackRow, DeviceScreen, GhostButton, Notice, PrimaryButton, deviceStyles as ds } from '../components/device/DeviceUI';
+import { useResponsive } from '../hooks/useResponsive';
+import { CodeBoxes } from '../components/auth/CodeBoxes';
+import { SuccessTick } from '../components/auth/SuccessTick';
+import { authStyles as au } from '../components/auth/authStyles';
+import { Arrive, BackRow, DeviceScreen, Notice, PrimaryButton, deviceStyles as ds } from '../components/device/DeviceUI';
 
 type Kind = 'SHARED' | 'PERSONAL';
 
@@ -33,9 +38,12 @@ export default function DeviceJoin() {
   const [kind, setKind] = useState<Kind>('SHARED');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [joined, setJoined] = useState<string | null>(null);
   const scanned = useRef(false);
   const line = useRef(new Animated.Value(0)).current;
   const canScan = Platform.OS !== 'web';
+  const { isWide } = useResponsive();
+  const [focused, setFocused] = useState(false);
 
   useEffect(() => {
     if (canScan && permission && !permission.granted && permission.canAskAgain) void requestPermission();
@@ -69,7 +77,10 @@ export default function DeviceJoin() {
     setError('');
     try {
       const r = await crewDevice.join(code, kind, Platform.OS, Constants.expoConfig?.version);
-      await pairDevice(r.deviceToken, r.device, r.restaurant!);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setJoined(r.restaurant!.name);
+      // Long enough to see the tick.
+      setTimeout(() => { void pairDevice(r.deviceToken, r.device, r.restaurant!); }, 1800);
     } catch (e: any) {
       setError(e?.message || 'Could not join. Scan the new code on the station and try again.');
       setCode(null);
@@ -78,6 +89,18 @@ export default function DeviceJoin() {
       setBusy(false);
     }
   };
+
+  if (joined) {
+    return (
+      <DeviceScreen style={st.done}>
+        <Arrive style={st.doneCol}>
+          <SuccessTick />
+          <Text style={[au.title, isWide && au.titleWide, { marginTop: Spacing.xl }]}>Paired</Text>
+          <Text style={[au.subtitle, isWide && au.subtitleWide]}>This device now belongs to {joined}.</Text>
+        </Arrive>
+      </DeviceScreen>
+    );
+  }
 
   // Step 2: choose how this device is used.
   if (code) {
@@ -109,54 +132,84 @@ export default function DeviceJoin() {
   }
 
   // Step 1: scan or type the station's code.
+  const complete = typed.length === 6;
+
   return (
     <DeviceScreen>
-      <BackRow onPress={() => router.replace('/device-setup')} />
-      <View style={st.scanBody}>
-        {canScan && permission?.granted ? (
-          <View style={st.viewfinder}>
-            <CameraView
-              style={StyleSheet.absoluteFill}
-              facing="back"
-              barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-              onBarcodeScanned={({ data }) => {
-                if (scanned.current) return;
-                scanned.current = true;
-                accept(data);
-              }}
-            />
-            <Animated.View
-              style={[st.scanLine, { transform: [{ translateY: line.interpolate({ inputRange: [0, 1], outputRange: [16, 222] }) }] }]}
-            />
-          </View>
-        ) : (
-          <View style={[st.viewfinder, st.noCamera]}>
-            <Text style={[ds.sub, { textAlign: 'center' }]}>
-              {canScan ? 'Allow the camera to scan, or type the code below.' : 'Type the code shown on the station.'}
-            </Text>
-            {canScan && permission && !permission.granted && (
-              <TouchableOpacity onPress={() => void requestPermission()} style={{ marginTop: Spacing.md }}>
-                <Text style={st.link}>Allow camera</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        )}
-        <Text style={[ds.sub, { textAlign: 'center' }]}>Scan the code on the station’s screen.</Text>
-        {!!error && <Notice text={error} tone="error" />}
-      </View>
+      <BackRow onPress={() => router.replace('/login?step=setup')} />
+      {/* Keeps the code boxes above the keyboard; the scanner gives up the room. */}
+      <KeyboardAvoidingView style={st.fill} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <View style={st.scanBody}>
+          {canScan && permission?.granted ? (
+            <View style={st.viewfinder}>
+              <CameraView
+                style={StyleSheet.absoluteFill}
+                facing="back"
+                barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                onBarcodeScanned={({ data }) => {
+                  if (scanned.current) return;
+                  scanned.current = true;
+                  accept(data);
+                }}
+              />
+              <Animated.View
+                style={[st.scanLine, { transform: [{ translateY: line.interpolate({ inputRange: [0, 1], outputRange: [16, 222] }) }] }]}
+              />
+            </View>
+          ) : (
+            <View style={[st.viewfinder, st.noCamera]}>
+              <Ionicons name="qr-code-outline" size={44} color={QuinckleColors.textMuted} />
+              <Text style={st.noCameraText}>
+                {canScan ? 'Allow the camera to scan.' : 'The scanner works on phones and tablets.'}
+              </Text>
+              {canScan && permission && !permission.granted && (
+                <TouchableOpacity onPress={() => void requestPermission()} hitSlop={10}>
+                  <Text style={st.link}>Allow camera</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+          <Text style={[ds.sub, { textAlign: 'center' }]}>Scan the code on the station’s screen.</Text>
+        </View>
 
-      <View style={st.typeRow}>
-        <TextInput
-          value={typed}
-          onChangeText={(t) => setTyped(t.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
-          placeholder="Or type the code"
-          placeholderTextColor={QuinckleColors.textMuted}
-          autoCapitalize="characters"
-          autoCorrect={false}
-          style={st.input}
-        />
-        <GhostButton label="Next" onPress={() => accept(typed)} style={{ minWidth: 96 }} />
-      </View>
+        <View style={au.form}>
+          <Text style={st.orType}>or type the code</Text>
+          <View style={st.codeEntry}>
+            <CodeBoxes code={typed} wide={isWide} activeIndex={focused ? typed.length : undefined} />
+            {/* Invisible, on top of the boxes: tapping them opens the keyboard. */}
+            <TextInput
+              value={typed}
+              onChangeText={(t) => { setError(''); setTyped(t.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)); }}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              autoFocus={!canScan}
+              caretHidden
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              onSubmitEditing={() => { if (complete) accept(typed); }}
+              style={st.hiddenInput}
+              accessibilityLabel="Station code"
+            />
+          </View>
+
+          {!!error && (
+            <View style={au.errorRow}>
+              <Ionicons name="alert-circle" size={16} color={QuinckleColors.danger} />
+              <Text style={au.errorText}>{error}</Text>
+            </View>
+          )}
+
+          <TouchableOpacity
+            style={[au.cta, !complete && au.ctaDisabled]}
+            onPress={() => accept(typed)}
+            activeOpacity={0.85}
+            disabled={!complete}
+            accessibilityRole="button"
+          >
+            <Text style={au.ctaText}>Next</Text>
+          </TouchableOpacity>
+        </View>
+      </KeyboardAvoidingView>
     </DeviceScreen>
   );
 }
@@ -177,20 +230,24 @@ function Choice({ selected, title, sub, onPress }: { selected: boolean; title: s
 }
 
 const st = StyleSheet.create({
-  scanBody: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.xl },
+  done: { justifyContent: 'center', alignItems: 'center' },
+  doneCol: { alignItems: 'center' },
+  fill: { flex: 1 },
+  scanBody: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.xl, overflow: 'hidden' },
   viewfinder: {
     width: 240, height: 240, borderRadius: 28, overflow: 'hidden',
     borderWidth: 2, borderColor: 'rgba(255,255,255,0.85)', backgroundColor: '#000',
   },
-  noCamera: { alignItems: 'center', justifyContent: 'center', padding: Spacing.xl, backgroundColor: QuinckleColors.surface, borderColor: QuinckleColors.border },
+  noCamera: {
+    alignItems: 'center', justifyContent: 'center', gap: Spacing.md, padding: Spacing.xl,
+    backgroundColor: QuinckleColors.surface, borderColor: QuinckleColors.border,
+  },
+  noCameraText: { color: QuinckleColors.textSecondary, fontSize: 13.5, textAlign: 'center' },
   scanLine: { position: 'absolute', left: 14, right: 14, height: 2, borderRadius: 1, backgroundColor: QuinckleColors.primary },
   link: { color: QuinckleColors.primary, fontSize: 14, fontWeight: '600' },
-  typeRow: { flexDirection: 'row', gap: Spacing.sm, alignItems: 'center' },
-  input: {
-    flex: 1, height: 52, borderRadius: Radius.md, borderWidth: 1, borderColor: QuinckleColors.borderStrong,
-    backgroundColor: QuinckleColors.surfaceElevated, color: QuinckleColors.textPrimary, fontSize: 18,
-    fontWeight: '600', letterSpacing: 2, paddingHorizontal: Spacing.md,
-  },
+  orType: { color: QuinckleColors.textTertiary, fontSize: 13, textAlign: 'center', marginBottom: 10 },
+  codeEntry: { marginBottom: Spacing.lg },
+  hiddenInput: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, opacity: 0 },
   chooseBody: { flex: 1, gap: Spacing.md, paddingTop: Spacing.lg },
   choices: { gap: Spacing.md, marginTop: Spacing.sm },
   choice: {
