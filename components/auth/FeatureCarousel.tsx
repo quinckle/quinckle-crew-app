@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Image, StyleSheet, Text, View } from 'react-native';
-import Svg, { Defs, RadialGradient as SvgRadialGradient, Rect, Stop } from 'react-native-svg';
 import { QuinckleColors, Radius, Spacing, Typography } from '../../constants/Colors';
 
 type Slide = {
@@ -25,31 +24,6 @@ const SLIDES: Slide[] = [
 
 const AUTO_ADVANCE_MS = 4200;
 const FADE_MS = 420;
-
-/**
- * Background: two soft radial-gradient blobs (react-native-svg) drifting
- * behind the content. Cheap, GPU-friendly, and avoids stretching any bitmap
- * asset across arbitrary tablet aspect ratios.
- */
-function GradientMesh() {
-  return (
-    <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} pointerEvents="none">
-      <Defs>
-        <SvgRadialGradient id="blobTop" cx="80%" cy="8%" r="65%">
-          <Stop offset="0%" stopColor={QuinckleColors.primary} stopOpacity={0.32} />
-          <Stop offset="100%" stopColor={QuinckleColors.primary} stopOpacity={0} />
-        </SvgRadialGradient>
-        <SvgRadialGradient id="blobBottom" cx="10%" cy="95%" r="55%">
-          <Stop offset="0%" stopColor={QuinckleColors.primaryDark} stopOpacity={0.28} />
-          <Stop offset="100%" stopColor={QuinckleColors.primaryDark} stopOpacity={0} />
-        </SvgRadialGradient>
-      </Defs>
-      <Rect x="0" y="0" width="100%" height="100%" fill={QuinckleColors.background} />
-      <Rect x="0" y="0" width="100%" height="100%" fill="url(#blobTop)" />
-      <Rect x="0" y="0" width="100%" height="100%" fill="url(#blobBottom)" />
-    </Svg>
-  );
-}
 
 export function FeatureCarousel() {
   const [index, setIndex] = useState(0);
@@ -79,10 +53,6 @@ export function FeatureCarousel() {
 
   return (
     <View style={styles.container}>
-      {/* Background fills the full pane, edge to edge — not inset by the
-          foreground's padding. */}
-      <GradientMesh />
-
       <View style={styles.content}>
         <Image
           source={require('../../assets/images/logo/quinckle crew logo dark.webp')}
@@ -116,15 +86,13 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     overflow: 'hidden',
-    backgroundColor: QuinckleColors.background,
   },
   content: {
     flex: 1,
     paddingHorizontal: Spacing.huge,
     paddingVertical: Spacing.huge,
   },
-  // Absolutely positioned so growing/shrinking the logo never shifts the
-  // centered slide text out of alignment with the form pane's center.
+  // Absolutely positioned so the logo's size never shifts the slide text.
   logo: {
     position: 'absolute',
     top: Spacing.huge,
@@ -134,7 +102,8 @@ const styles = StyleSheet.create({
   },
   centerArea: {
     flex: 1,
-    justifyContent: 'center',
+    justifyContent: 'flex-end',
+    paddingBottom: Spacing.xl,
   },
   slideContent: {
     maxWidth: 380,
@@ -149,7 +118,7 @@ const styles = StyleSheet.create({
     ...Typography.body,
     fontSize: 16,
     lineHeight: 24,
-    color: QuinckleColors.textSecondary,
+    color: 'rgba(255,255,255,0.78)',
   },
   dots: {
     flexDirection: 'row',
@@ -159,7 +128,7 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: Radius.pill,
-    backgroundColor: QuinckleColors.borderStrong,
+    backgroundColor: 'rgba(255,255,255,0.35)',
   },
   dotActive: {
     width: 24,

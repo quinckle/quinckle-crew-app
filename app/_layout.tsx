@@ -4,6 +4,7 @@ import * as Notifications from 'expo-notifications';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { Platform } from 'react-native';
 import { QuinckleColors } from '@/constants/Colors';
 import { initPrinter } from '@/services/printer';
 import { registerPrintSinkRunner, watchPrintSinkLifecycle } from '@/services/printSink';
@@ -40,6 +41,14 @@ Notifications.setNotificationHandler({
 // the app finishes booting) so Android can re-attach it if it restarts the
 // service. No-op on iOS.
 registerPrintSinkRunner();
+
+// The desktop app is a web page, so the browser draws its own box around a
+// focused text field on top of ours. Phones and tablets have none.
+if (Platform.OS === 'web' && typeof document !== 'undefined') {
+  const style = document.createElement('style');
+  style.textContent = 'input:focus, textarea:focus { outline: none; }';
+  document.head.appendChild(style);
+}
 
 export default function RootLayout() {
   // Record uncaught errors and send them once the crew is signed in.
@@ -89,8 +98,6 @@ export default function RootLayout() {
             presentation: 'card',
             contentStyle: {
               backgroundColor: QuinckleColors.background,
-              borderTopLeftRadius: 20,
-              borderTopRightRadius: 20,
               overflow: 'hidden',
             },
           }}

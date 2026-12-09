@@ -1,14 +1,15 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
-import { QuinckleColors, Spacing } from '../../constants/Colors';
+import { QuinckleColors, Radius, Spacing } from '../../constants/Colors';
+import { AuthBackground } from './AuthBackground';
 import { FeatureCarousel } from './FeatureCarousel';
 
 const HERO_FLEX = 1.15;
 const COLLAPSE_MS = 420;
 
 /**
- * Tablet-landscape auth shell: an animated feature carousel fills the left
- * pane, the form / CTA lives in a centered panel on the right. Phones never
+ * Tablet-landscape auth shell: the feature carousel sits on the kitchen photo in
+ * a rounded card on the left, the form / CTA in a centered panel on the right. Phones never
  * use this — the auth screen keeps its existing full-bleed hero layout and
  * only swaps to AuthSplit when `isWide` (tablet + landscape). login.tsx swaps
  * its inner content between welcome/phone/otp steps without navigating, so
@@ -28,9 +29,11 @@ type Props = {
   align?: 'center' | 'top';
   /** false to swipe the hero pane away and let the form take the full width. */
   showHero?: boolean;
+  /** Pinned to the top-left of the whole screen, e.g. Back. */
+  corner?: React.ReactNode;
 };
 
-export function AuthSplit({ children, align = 'center', showHero = true }: Props) {
+export function AuthSplit({ children, align = 'center', showHero = true, corner }: Props) {
   const heroAnim = useRef(new Animated.Value(showHero ? 1 : 0)).current;
 
   useEffect(() => {
@@ -59,6 +62,7 @@ export function AuthSplit({ children, align = 'center', showHero = true }: Props
         ]}
         pointerEvents={showHero ? 'auto' : 'none'}
       >
+        <AuthBackground />
         <FeatureCarousel />
       </Animated.View>
 
@@ -67,6 +71,7 @@ export function AuthSplit({ children, align = 'center', showHero = true }: Props
       <View style={[styles.formPane, align === 'top' && styles.formPaneTop]}>
         <View style={styles.formInner}>{children}</View>
       </View>
+      {!!corner && <View style={styles.corner}>{corner}</View>}
     </View>
   );
 }
@@ -80,11 +85,14 @@ const styles = StyleSheet.create({
   heroPane: {
     flex: HERO_FLEX,
     overflow: 'hidden',
-    backgroundColor: QuinckleColors.background,
+    margin: Spacing.lg,
+    marginRight: 0,
+    borderRadius: Radius.xxl,
+    borderWidth: 1,
+    borderColor: QuinckleColors.border,
   },
   formPane: {
     flex: 1,
-    backgroundColor: QuinckleColors.background,
     justifyContent: 'center',
     paddingHorizontal: Spacing.xxl,
   },
@@ -92,6 +100,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
     paddingTop: Spacing.huge,
   },
+  corner: { position: 'absolute', top: Spacing.xl, left: Spacing.xl },
   formInner: {
     width: '100%',
     maxWidth: 420,

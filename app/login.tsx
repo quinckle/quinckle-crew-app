@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import React, { useRef, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -20,10 +20,14 @@ import { landingStackFor } from '../constants/capabilities';
 import { useResponsive } from '../hooks/useResponsive';
 import { AuthSplit } from '../components/auth/AuthSplit';
 import { AuthStack } from '../components/auth/AuthStack';
+import { OtpOrbit, type OtpOrbitHandle } from '../components/auth/OtpOrbit';
+import { authStyles as au } from '../components/auth/authStyles';
+import { BackRow } from '../components/device/DeviceUI';
 import { takeAuthNotice } from '../services/deviceSignals';
+import DeviceSetup from './device-setup';
+import Invite from './invite';
 
 const OTP_LENGTH = 4;
-const BLINK_DURATION = 500;
 
 // Offline fallback: used ONLY in development when the local API server is
 // unreachable. In production builds Metro replaces `__DEV__` with `false` and
@@ -36,21 +40,28 @@ const MOCK_CREDENTIALS: Record<string, { otp: string; role: 'staff' | 'cook' }> 
     }
   : {};
 
-type Step = 'welcome' | 'phone' | 'otp';
+type Step = 'welcome' | 'phone' | 'otp' | 'setup' | 'invite';
 
 export default function LoginScreen() {
   const { isWide } = useResponsive();
   const { login } = useAuth();
   // e.g. "This device was removed from …" after the owner removed it.
-  const [authNotice] = useState(() => takeAuthNotice());
+  const [authNotice, setAuthNotice] = useState(() => takeAuthNotice());
+  // Paired or joined: no going back while it opens.
+  const [paired, setPaired] = useState(false);
 
-  const [step, setStep] = useState<Step>('welcome');
+  // ?step=setup brings "back" from the join screen to the pairing step.
+  const params = useLocalSearchParams<{ step?: string }>();
+  const [step, setStep] = useState<Step>(params.step === 'setup' ? 'setup' : 'welcome');
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [isFocused, setIsFocused] = useState(false);
+  // Set while a code is being checked: the boxes are animating.
+  const [check, setCheck] = useState<'checking' | 'verified' | 'wrong' | null>(null);
+  const orbit = useRef<OtpOrbitHandle>(null);
 
   // Countdown timer for resend cooldown
   React.useEffect(() => {
@@ -60,15 +71,11 @@ export default function LoginScreen() {
   }, [resendCooldown]);
 
   const inputBorderAnim = useRef(new Animated.Value(0)).current;
-  const shakeAnim = useRef(new Animated.Value(0)).current;
-  const cursorOpacity = useRef(new Animated.Value(1)).current;
-  const digitAnims = useRef(Array.from({ length: OTP_LENGTH }, () => new Animated.Value(1))).current;
-
   // Crossfade whenever the step changes, so swapping welcome <-> phone <-> otp
   // reads as one smooth transition instead of an instant cut.
   const contentFade = useRef(new Animated.Value(1)).current;
   const contentRise = useRef(new Animated.Value(0)).current;
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     contentFade.setValue(0);
     contentRise.setValue(10);
     Animated.parallel([
@@ -77,24 +84,6 @@ export default function LoginScreen() {
     ]).start();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
-
-  React.useEffect(() => {
-    if (isFocused && step === 'otp') {
-      const blink = Animated.loop(
-        Animated.sequence([
-          Animated.timing(cursorOpacity, { toValue: 0, duration: BLINK_DURATION, useNativeDriver: true }),
-          Animated.timing(cursorOpacity, { toValue: 1, duration: BLINK_DURATION, useNativeDriver: true }),
-        ]),
-      );
-      blink.start();
-      return () => blink.stop();
-    }
-  }, [isFocused, step, cursorOpacity]);
-
-  const animateDigit = (index: number) => {
-    digitAnims[index].setValue(1.1);
-    Animated.spring(digitAnims[index], { toValue: 1, friction: 4, useNativeDriver: true }).start();
-  };
 
   const handleFocus = () => {
     setIsFocused(true);
@@ -116,15 +105,26 @@ export default function LoginScreen() {
   const isOtpValid = otp.length === OTP_LENGTH;
   const ctaDisabled = (step === 'phone' ? !isPhoneValid : !isOtpValid) || isLoading;
 
-  const triggerShake = () => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-    Animated.sequence([
-      Animated.timing(shakeAnim, { toValue: 10, duration: 50, useNativeDriver: true }),
-      Animated.timing(shakeAnim, { toValue: -10, duration: 50, useNativeDriver: true }),
-      Animated.timing(shakeAnim, { toValue: 10, duration: 50, useNativeDriver: true }),
-      Animated.timing(shakeAnim, { toValue: 0, duration: 50, useNativeDriver: true }),
-    ]).start();
+  const backToWelcome = useCallback(() => setStep('welcome'), []);
+  const onPaired = useCallback(() => setPaired(true), []);
+  const onSetupExpired = useCallback(() => {
+    setAuthNotice('That code ran out after 5 minutes. Tap Set up this device for a new one.');
+    setStep('welcome');
+  }, []);
+  const goBack = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setError('');
+    if (step === 'otp') {
+      setStep('phone');
+      setOtp('');
+    } else {
+      setStep('welcome');
+    }
   };
+  // Back sits top-left of the screen on every step after welcome that uses it.
+  const corner = ((step === 'setup' || step === 'invite') && !paired) || step === 'phone' || (step === 'otp' && !check)
+    ? <BackRow onPress={goBack} />
+    : undefined;
 
   const handleGetStarted = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -170,6 +170,8 @@ export default function LoginScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setError('');
     setIsLoading(true);
+    setCheck('checking');
+    orbit.current?.start();
 
     try {
       const res = await crewAuth.verifyOtp(`+91${phone}`, otp);
@@ -179,6 +181,8 @@ export default function LoginScreen() {
       // kitchen purely because they weren't STEWARD.
       const role = landingStackFor(staff.capabilities, staff.role);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setCheck('verified');
+      await orbit.current?.succeed();
       login(role, crewToken, staff);
       router.replace(role === 'staff' ? '/(staff)' : '/(cook)');
     } catch (apiError: any) {
@@ -189,6 +193,8 @@ export default function LoginScreen() {
         if (mock && otp === mock.otp) {
           console.warn('[API] verify-otp failed, using mock credentials (DEV ONLY)');
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          setCheck('verified');
+          await orbit.current?.succeed();
           login(mock.role);
           router.replace(mock.role === 'staff' ? '/(staff)' : '/(cook)');
           return;
@@ -197,9 +203,15 @@ export default function LoginScreen() {
       // Show actual error from backend
       const msg = apiError?.message ?? 'Verification failed. Please try again.';
       const isOtpError = msg.toLowerCase().includes('otp') || msg.toLowerCase().includes('invalid') || msg.toLowerCase().includes('expired');
-      setError(isOtpError ? msg : 'The verification code is incorrect. Please try again.');
-      triggerShake();
+      const wrong = () => {
+        setCheck('wrong');
+        setError(isOtpError ? msg : 'The verification code is incorrect. Please try again.');
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      };
+      if (orbit.current) await orbit.current.fail(wrong);
+      else wrong();
       setOtp('');
+      setCheck(null);
     } finally {
       setIsLoading(false);
     }
@@ -239,7 +251,7 @@ export default function LoginScreen() {
       )}
       <TouchableOpacity
         style={styles.ctaButton}
-        onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); router.push('/device-setup'); }}
+        onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); setAuthNotice(null); setStep('setup'); }}
         activeOpacity={0.85}
       >
         <Text style={styles.ctaText}>Set up this device</Text>
@@ -251,8 +263,10 @@ export default function LoginScreen() {
       >
         <Text style={styles.ghostText}>Sign in with phone number</Text>
       </TouchableOpacity>
-      <TouchableOpacity onPress={() => router.push('/invite')} activeOpacity={0.7} style={styles.inviteLinkRow}>
-        <Text style={styles.inviteLink}>I have an invite link</Text>
+      <TouchableOpacity onPress={() => setStep('invite')} activeOpacity={0.7} style={styles.inviteLinkRow}>
+        <Text style={styles.inviteLink}>
+          Have an invite link? <Text style={styles.inviteLinkAction}>Join here</Text>
+        </Text>
       </TouchableOpacity>
 
       <Text style={styles.termsText}>
@@ -266,156 +280,121 @@ export default function LoginScreen() {
   // Phone / OTP form — steps two and three, same shape on phone and tablet.
   const credentialBody = (
     <>
-      <TouchableOpacity
-        style={styles.backBtn}
-        onPress={() => {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          if (step === 'otp') {
-            setStep('phone');
-            setOtp('');
-            setError('');
-          } else {
-            setStep('welcome');
-            setError('');
-          }
-        }}
-        activeOpacity={0.7}
-      >
-        <Ionicons name="chevron-back" size={20} color={QuinckleColors.textSecondary} />
-        <Text style={styles.backText}>Back</Text>
-      </TouchableOpacity>
-
-      <View style={styles.header}>
-        <Text style={styles.title}>{step === 'phone' ? 'Enter Mobile' : 'Verify OTP'}</Text>
-        <Text style={styles.subtitle}>
+      <View style={[au.header, isWide ? au.headerWide : au.headerNarrow]}>
+        <Text style={[au.title, isWide && au.titleWide]}>{step === 'phone' ? 'Enter Mobile' : 'Verify OTP'}</Text>
+        <Text style={[au.subtitle, isWide && au.subtitleWide]}>
           {step === 'phone'
             ? 'We will send a one-time code to your\nregistered number.'
-            : `A 6-digit code was sent to\n+91 ******${phone.slice(-4)}.`}
+            : `A ${OTP_LENGTH}-digit code was sent to\n+91 ******${phone.slice(-4)}.`}
         </Text>
       </View>
 
-      <View style={styles.inputSection}>
-        <View style={styles.labelRow}>
-          <Text style={styles.fieldLabel}>
-            {step === 'phone' ? 'Mobile Number' : 'One-Time Code'}
-          </Text>
-
-          {step === 'otp' && (
-            <TouchableOpacity
-              activeOpacity={resendCooldown > 0 ? 1 : 0.7}
-              onPress={handleResend}
-              disabled={resendCooldown > 0 || isLoading}
-            >
-              {resendCooldown > 0
-                ? <Text style={[styles.resendLink, { color: QuinckleColors.textTertiary }]}>Resend in {resendCooldown}s</Text>
-                : <Text style={styles.resendLink}>Resend OTP</Text>
-              }
-            </TouchableOpacity>
+      <View style={au.form}>
+        <View style={styles.inputSection}>
+          {step === 'phone' ? (
+            <Animated.View style={[styles.phoneInputWrap, { borderColor }]}>
+              <View style={styles.countryCodeBox}>
+                <Text style={styles.countryCodeText}>+91</Text>
+                <View style={styles.inputDivider} />
+              </View>
+              <TextInput
+                value={phone}
+                onChangeText={(text) => {
+                  const cleanText = text.replace(/[^0-9]/g, '');
+                  setPhone(cleanText);
+                  if (cleanText.length === 10) {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  }
+                }}
+                placeholder="00000 00000"
+                placeholderTextColor={QuinckleColors.textMuted}
+                style={styles.phoneInput}
+                keyboardType="phone-pad"
+                maxLength={10}
+                onFocus={handleFocus}
+                onBlur={handleBlur}
+                autoFocus
+              />
+              {isPhoneValid && (
+                <View style={styles.validBadge}>
+                  <Ionicons name="checkmark" size={14} color="#fff" />
+                </View>
+              )}
+            </Animated.View>
+          ) : (
+            <View style={styles.otpContainer}>
+              <TextInput
+                value={otp}
+                onChangeText={(text) => {
+                  if (check) return;
+                  const cleanText = text.replace(/[^0-9]/g, '');
+                  if (cleanText.length > otp.length) {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  }
+                  setOtp(cleanText);
+                }}
+                style={styles.hiddenInput}
+                keyboardType="number-pad"
+                maxLength={OTP_LENGTH}
+                onFocus={handleFocus}
+                onBlur={handleBlur}
+                autoFocus
+              />
+              <OtpOrbit ref={orbit} value={otp} length={OTP_LENGTH} focused={isFocused} />
+            </View>
           )}
         </View>
 
-        {step === 'phone' ? (
-          <Animated.View style={[styles.phoneInputWrap, { borderColor }]}>
-            <View style={styles.countryCodeBox}>
-              <Text style={styles.countryCodeText}>+91</Text>
-              <View style={styles.inputDivider} />
-            </View>
-            <TextInput
-              value={phone}
-              onChangeText={(text) => {
-                const cleanText = text.replace(/[^0-9]/g, '');
-                setPhone(cleanText);
-                if (cleanText.length === 10) {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                }
-              }}
-              placeholder="00000 00000"
-              placeholderTextColor={QuinckleColors.textMuted}
-              style={styles.phoneInput}
-              keyboardType="phone-pad"
-              maxLength={10}
-              onFocus={handleFocus}
-              onBlur={handleBlur}
-              autoFocus
-            />
-            {isPhoneValid && (
-              <View style={styles.validBadge}>
-                <Ionicons name="checkmark" size={14} color="#fff" />
-              </View>
-            )}
-          </Animated.View>
-        ) : (
-          <View style={styles.otpContainer}>
-            <TextInput
-              value={otp}
-              onChangeText={(text) => {
-                const cleanText = text.replace(/[^0-9]/g, '');
-                if (cleanText.length > otp.length) {
-                  animateDigit(otp.length);
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                }
-                setOtp(cleanText);
-              }}
-              style={styles.hiddenInput}
-              keyboardType="number-pad"
-              maxLength={OTP_LENGTH}
-              onFocus={handleFocus}
-              onBlur={handleBlur}
-              autoFocus
-            />
-            <Animated.View style={[styles.otpBoxesRow, { transform: [{ translateX: shakeAnim }] }]}>
-              {Array.from({ length: OTP_LENGTH }).map((_, index) => {
-                const digit = otp[index] || '';
-                const isCurrent = index === otp.length;
-                const isFilled = index < otp.length;
-
-                return (
-                  <Animated.View
-                    key={index}
-                    style={[
-                      styles.otpBox,
-                      isFilled && styles.otpBoxFilled,
-                      isCurrent && isFocused && styles.otpBoxActive,
-                      { transform: [{ scale: digitAnims[index] }] },
-                    ]}
-                  >
-                    {isCurrent && isFocused && (
-                      <Animated.View style={[styles.cursor, { opacity: cursorOpacity }]} />
-                    )}
-                    <Text style={styles.otpBoxText}>{digit}</Text>
-                  </Animated.View>
-                );
-              })}
-            </Animated.View>
+        {step === 'otp' && check && (
+          <View style={styles.resendRow}>
+            <Text style={[styles.statusText, check === 'verified' && { color: QuinckleColors.success }]}>
+              {check === 'verified' ? 'Verified' : check === 'checking' ? 'Checking…' : ' '}
+            </Text>
           </View>
         )}
-      </View>
-
-      {error ? (
-        <View style={styles.errorRow}>
-          <Ionicons name="alert-circle" size={16} color={QuinckleColors.danger} />
-          <Text style={styles.errorText}>{error}</Text>
-        </View>
-      ) : null}
-
-      <TouchableOpacity
-        style={[styles.credentialCta, ctaDisabled && styles.ctaDisabled]}
-        onPress={handleNext}
-        activeOpacity={0.85}
-        disabled={ctaDisabled}
-      >
-        {isLoading ? (
-          <ActivityIndicator color="#fff" size="small" />
-        ) : (
-          <Text style={styles.ctaText}>
-            {step === 'phone' ? 'Send Code' : 'Verify & Continue'}
-          </Text>
+        {step === 'otp' && !check && (
+          <TouchableOpacity
+            style={styles.resendRow}
+            activeOpacity={resendCooldown > 0 ? 1 : 0.7}
+            onPress={handleResend}
+            disabled={resendCooldown > 0 || isLoading}
+          >
+            {resendCooldown > 0
+              ? <Text style={[styles.resendLink, { color: QuinckleColors.textTertiary }]}>Resend in {resendCooldown}s</Text>
+              : <Text style={styles.resendLink}>Resend OTP</Text>}
+          </TouchableOpacity>
         )}
-      </TouchableOpacity>
+
+        {error ? (
+          <View style={au.errorRow}>
+            <Ionicons name="alert-circle" size={16} color={QuinckleColors.danger} />
+            <Text style={au.errorText}>{error}</Text>
+          </View>
+        ) : null}
+
+        <TouchableOpacity
+          style={[au.cta, ctaDisabled && au.ctaDisabled, !!check && { opacity: 0 }]}
+          onPress={handleNext}
+          activeOpacity={0.85}
+          disabled={ctaDisabled}
+        >
+          {isLoading ? (
+            <ActivityIndicator color="#fff" size="small" />
+          ) : (
+            <Text style={styles.ctaText}>
+              {step === 'phone' ? 'Send Code' : 'Verify & Continue'}
+            </Text>
+          )}
+        </TouchableOpacity>
+      </View>
     </>
   );
 
-  const content = step === 'welcome' ? welcomeBody : credentialBody;
+  const content =
+    step === 'welcome' ? welcomeBody
+    : step === 'setup' ? <DeviceSetup onBack={backToWelcome} onPaired={onPaired} onExpired={onSetupExpired} />
+    : step === 'invite' ? <Invite onBack={backToWelcome} onJoined={onPaired} />
+    : credentialBody;
   const animatedContent = (
     <Animated.View style={{ opacity: contentFade, transform: [{ translateY: contentRise }] }}>
       {content}
@@ -437,14 +416,19 @@ export default function LoginScreen() {
 
   if (isWide) {
     return (
-      <AuthSplit align={step === 'welcome' ? 'center' : 'top'} showHero={step === 'welcome'}>
+      <AuthSplit
+        // Typing steps stay high up, clear of a tablet's keyboard.
+        align={step === 'welcome' || step === 'setup' || (step === 'invite' && paired) ? 'center' : 'top'}
+        showHero={step === 'welcome'}
+        corner={corner}
+      >
         {keyboardAvoider}
       </AuthSplit>
     );
   }
 
   return (
-    <AuthStack align={step === 'welcome' ? 'bottom' : 'top'} showHero={step === 'welcome'}>
+    <AuthStack align={step === 'welcome' ? 'bottom' : 'top'} showHero={step === 'welcome'} corner={corner}>
       {keyboardAvoider}
     </AuthStack>
   );
@@ -501,6 +485,7 @@ const styles = StyleSheet.create({
   },
   inviteLinkRow: { alignSelf: 'center', paddingVertical: Spacing.sm, marginBottom: Spacing.md },
   inviteLink: { color: QuinckleColors.textSecondary, fontSize: 14, fontWeight: '500' },
+  inviteLinkAction: { color: QuinckleColors.primary, fontWeight: '600', textDecorationLine: 'underline' },
   noticeBox: {
     paddingHorizontal: Spacing.md,
     paddingVertical: 10,
@@ -524,52 +509,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 
-  backBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    alignSelf: 'flex-start',
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.sm,
-  },
-  backText: {
-    color: QuinckleColors.textSecondary,
-    fontSize: 14,
-    fontWeight: '500',
-  },
-
-  header: {
-    gap: Spacing.sm,
-    marginTop: Spacing.xxxl,
-    marginBottom: Spacing.xxxl,
-  },
-  title: {
-    fontSize: 30,
-    fontWeight: '700',
-    color: QuinckleColors.textPrimary,
-    letterSpacing: -0.7,
-  },
-  subtitle: {
-    ...Typography.body,
-    color: QuinckleColors.textSecondary,
-    lineHeight: 22,
-  },
-
   inputSection: {
     gap: Spacing.sm,
     marginBottom: Spacing.lg,
-  },
-  labelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  fieldLabel: {
-    color: QuinckleColors.textTertiary,
-    fontSize: 11,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
   },
   phoneInputWrap: {
     flexDirection: 'row',
@@ -615,7 +557,7 @@ const styles = StyleSheet.create({
 
   otpContainer: {
     width: '100%',
-    height: 60,
+    height: 68,
     justifyContent: 'center',
   },
   hiddenInput: {
@@ -625,71 +567,11 @@ const styles = StyleSheet.create({
     opacity: 0,
     zIndex: 10,
   },
-  otpBoxesRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    width: '100%',
-  },
-  otpBox: {
-    width: 48,
-    height: 56,
-    borderRadius: Radius.md,
-    borderWidth: 1.5,
-    borderColor: QuinckleColors.border,
-    backgroundColor: QuinckleColors.surfaceMuted,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  otpBoxActive: {
-    borderColor: QuinckleColors.primary,
-    backgroundColor: QuinckleColors.primarySoft,
-  },
-  otpBoxFilled: {
-    borderColor: QuinckleColors.borderStrong,
-  },
-  otpBoxText: {
-    color: QuinckleColors.textPrimary,
-    fontSize: 22,
-    fontWeight: '700',
-  },
-  cursor: {
-    position: 'absolute',
-    width: 2,
-    height: 22,
-    backgroundColor: QuinckleColors.primary,
-  },
-
-  errorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    marginTop: Spacing.sm,
-  },
-  errorText: {
-    color: QuinckleColors.danger,
-    fontSize: 13,
-    fontWeight: '500',
-  },
-
+  resendRow: { alignSelf: 'center', marginBottom: Spacing.lg },
+  statusText: { fontSize: 13, color: QuinckleColors.textSecondary, fontWeight: '600' },
   resendLink: {
     fontSize: 13,
     color: QuinckleColors.primary,
     fontWeight: '600',
-  },
-
-  credentialCta: {
-    backgroundColor: QuinckleColors.primary,
-    borderRadius: Radius.lg,
-    height: 54,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.sm,
-  },
-  ctaDisabled: {
-    backgroundColor: QuinckleColors.surfaceMuted,
-    borderWidth: 1,
-    borderColor: QuinckleColors.border,
   },
 });
