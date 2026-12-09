@@ -26,7 +26,9 @@ const COOK_BADGE_COLORS = {
 
 export default function CookProfile() {
   const insets = useSafeAreaInsets();
-  const { staffInfo, logout, setPhotoUrl } = useAuth();
+  const { staffInfo, logout, setPhotoUrl, device, lock } = useAuth();
+  // Shared kitchen tablet or station: hand it to the next cook (lock screen + PIN).
+  const sharedDevice = !!device && device.kind !== 'PERSONAL';
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
 
   const [dialog, setDialog] = useState<{
@@ -165,6 +167,14 @@ export default function CookProfile() {
           </TouchableOpacity>
 
           <VoiceAlertsCard />
+
+          {sharedDevice && (
+            <TouchableOpacity style={styles.printerBtn} onPress={lock} activeOpacity={0.75}>
+              <Ionicons name="people-outline" size={18} color={QuinckleColors.primary} />
+              <Text style={styles.printerBtnText}>Switch staff</Text>
+              <Ionicons name="chevron-forward" size={16} color={QuinckleColors.textTertiary} style={{ marginLeft: 'auto' }} />
+            </TouchableOpacity>
+          )}
 
           <TouchableOpacity style={styles.logoutBtn} onPress={logout} activeOpacity={0.7}>
             <Ionicons name="log-out-outline" size={18} color={QuinckleColors.danger} />
