@@ -8,6 +8,7 @@
     "export": "node export.js",
     "export:dev": "node export.js --dev",
     "start": "electron .",
+    "live": "QUINCKLE_DEV_URL=http://localhost:8092 electron .",
     "dev": "npm run export && npm start",
     "dev:dev": "npm run export:dev && npm start",
     "test": "node --test print/"

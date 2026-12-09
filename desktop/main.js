@@ -21,6 +21,13 @@ const SCHEME = 'app';
 const WEB_DIST = process.env.QUINCKLE_WEB_DIST || path.join(__dirname, 'web-build');
 const IS_DEV = !app.isPackaged;
 
+// Live editing: load a running Metro web server instead of the built copy, so a
+// source change shows up in the window without a rebuild. Ignored in a packaged
+// app, and only ever a server on this machine.
+const LIVE_URL = IS_DEV && /^http:\/\/localhost:\d+\/?$/.test(process.env.QUINCKLE_DEV_URL || '')
+  ? process.env.QUINCKLE_DEV_URL
+  : null;
+
 const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
   '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml',
@@ -117,7 +124,7 @@ function createWindow() {
     });
   }
 
-  mainWindow.loadURL(`${SCHEME}://local/`);
+  mainWindow.loadURL(LIVE_URL || `${SCHEME}://local/`);
   if (IS_DEV) mainWindow.webContents.openDevTools({ mode: 'detach' });
 
   mainWindow.on('closed', () => { mainWindow = null; });
