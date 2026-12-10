@@ -28,6 +28,11 @@ class BillingError extends Error {
 
 const OFFLINE_METHODS = new Set(['CASH', 'UPI_DIRECT', 'CARD', 'OTHER']);
 
+/** STATION.md §8: warn from day 8, no new tables after day 10. */
+const DAY_MS = 24 * 60 * 60_000;
+const WARN_AFTER_DAYS = 7;
+const LOCK_AFTER_DAYS = 10;
+
 const stId = () => `st_${randomUUID().replace(/-/g, '').slice(0, 24)}`;
 const num = (v) => (v == null ? 0 : Number(v));
 
@@ -46,7 +51,14 @@ function chargeAppliesDineIn(c) {
   return scope === 'BOTH' || scope === 'DINE_IN';
 }
 
-function createBilling(store, { now = () => new Date() } = {}) {
+function createBilling(store, { now = () => new Date(), offlineSince = () => null } = {}) {
+  /** How long the station has been the till, and what that allows. */
+  function limits() {
+    const since = offlineSince();
+    const days = since ? Math.floor((now().getTime() - since) / DAY_MS) : 0;
+    return { offlineDays: days, warning: days >= WARN_AFTER_DAYS, locked: days >= LOCK_AFTER_DAYS };
+  }
+
   const snapshot = () => {
     const s = store.get('snapshot')?.value;
     if (!s) throw new BillingError('NO_SNAPSHOT', 503);
@@ -292,6 +304,8 @@ function createBilling(store, { now = () => new Date() } = {}) {
   // ── writes ────────────────────────────────────────────────────────────────
 
   function openSession({ tableId, staff }) {
+    // Past the limit, open bills can still be finished, but nothing new starts.
+    if (limits().locked) throw new BillingError('OFFLINE_TOO_LONG', 423);
     const l = withImports(ledger());
     const table = (snapshot().tables ?? []).find((t) => (t.table_id ?? t.id) === tableId);
     if (!table) throw new BillingError('TABLE_NOT_FOUND', 404);
@@ -476,7 +490,7 @@ function createBilling(store, { now = () => new Date() } = {}) {
     return { success: true };
   }
 
-  return { tables, bill, collectible, openSession, placeOrder, finalizeInvoice, collect, closeSession, _priceSession: priceSession };
+  return { limits, tables, bill, collectible, openSession, placeOrder, finalizeInvoice, collect, closeSession, _priceSession: priceSession };
 }
 
 module.exports = { createBilling, BillingError, financialYear };

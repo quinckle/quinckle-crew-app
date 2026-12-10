@@ -60,6 +60,7 @@ const MESSAGES: Record<string, string> = {
   AMOUNT_MISMATCH: 'Amounts must add up to what the table owes.',
   DUE_NEEDS_INTERNET: 'Due (khata) needs the internet.',
   NO_SNAPSHOT: 'The main station has no menu yet.',
+  OFFLINE_TOO_LONG: 'No internet for 10 days. Finish open bills; new tables need the internet.',
 };
 
 export function stationRoute(method: string, path: string): string | null {

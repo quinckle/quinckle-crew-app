@@ -104,7 +104,7 @@ function createServer(ctx) {
     const route = `${req.method} ${url.pathname.replace(/\/v1\/sessions\/[^/]+/, '/v1/sessions/:id')}`;
     const sid = url.pathname.match(/^\/v1\/sessions\/([^/]+)/)?.[1];
     const handlers = {
-      'GET /v1/tables': () => ({ tables: billing.tables() }),
+      'GET /v1/tables': () => ({ tables: billing.tables(), station: billing.limits() }),
       'POST /v1/sessions': (b) => billing.openSession({ tableId: b.table_id, staff }),
       'GET /v1/sessions/:id/bill': () => billing.bill(sid),
       'GET /v1/sessions/:id/collectible': () => billing.collectible(sid),

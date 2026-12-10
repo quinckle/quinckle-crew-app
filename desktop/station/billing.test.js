@@ -201,3 +201,21 @@ test('LAN routes: pass required, cloud first, then billing', async () => {
     server.close();
   }
 });
+
+test('after 10 days offline: no new tables, open bills still finish', () => {
+  const store = openStore(':memory:');
+  store.put('snapshot', SNAPSHOT);
+  store.put('openSessions', OPEN);
+  const start = new Date('2026-12-01T10:00:00.000Z').getTime();
+  const clock = { t: start + 8 * 24 * 3600_000 };
+  const billing = createBilling(store, { now: () => new Date(clock.t), offlineSince: () => start });
+  assert.deepStrictEqual(billing.limits(), { offlineDays: 8, warning: true, locked: false });
+  const open = billing.openSession({ tableId: 't1', staff });
+  clock.t = start + 10 * 24 * 3600_000 + 1;
+  assert.strictEqual(billing.limits().locked, true);
+  assert.throws(() => billing.openSession({ tableId: 't1', staff }), /OFFLINE_TOO_LONG/);
+  billing.placeOrder({ sessionId: open.session_id, staff, items: [{ item_id: 'm1', qty: 1 }] });
+  const due = billing.collectible(open.session_id).data.totalAmount;
+  billing.collect({ sessionId: open.session_id, staff, idempotencyKey: 'k-limit-001', splits: [{ method: 'CASH', amount: due }] });
+  billing.closeSession({ sessionId: open.session_id, staff });
+});

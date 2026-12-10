@@ -28,7 +28,6 @@ function lanAddress() {
 
 function createStation({ dataDir, allowedHosts, log = console }) {
   const store = openStore(dataDir);
-  const billing = createBilling(store);
   let server = null;
   let timer = null;
   let ticking = false;
@@ -39,6 +38,7 @@ function createStation({ dataDir, allowedHosts, log = console }) {
     lastError: null,
     lastUpload: null,
   };
+  const billing = createBilling(store, { offlineSince: () => state.offlineSince });
 
   const config = () => store.get('config')?.value ?? null;
   const identity = () => {
@@ -169,6 +169,7 @@ function createStation({ dataDir, allowedHosts, log = console }) {
       sessionsAt: store.get('openSessions')?.updatedAt ?? null,
       outbox: store.outboxSize(),
       lastUpload: state.lastUpload,
+      ...billing.limits(),
       lanAddress: lanAddress(),
       port: PORT,
     };
