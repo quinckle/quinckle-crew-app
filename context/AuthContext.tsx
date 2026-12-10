@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 import { deleteSecure, getSecure, setSecure } from '../services/secureKV';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
-import { setCrewToken, setOn401Callback, crewAuth, crewDevice } from '../services/api';
+import { setCrewToken, setOn401Callback, crewAuth, crewDevice, crewStation } from '../services/api';
 import type { StaffInfo, PairedDevice, DeviceVenue } from '../services/api';
 import { setAuthNotice } from '../services/deviceSignals';
 import { listenDevice } from '../services/deviceRealtime';
@@ -12,6 +12,8 @@ import { setRealtimeAuth, disconnectRealtime } from '../services/realtime';
 import { heartbeatCrewPushToken, registerCrewPushNotifications } from '../services/pushNotifications';
 import { setSinkContext, stopPrintSink } from '../services/printSink';
 import { syncStationHost } from '../services/stationHost';
+import { clearStationPass, refreshStationPass } from '../services/station';
+import { subscribeConnectivity, getConnectivity } from '../stores/connectivity';
 
 type Role = 'staff' | 'cook' | null;
 
@@ -258,6 +260,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   /** Drop the signed-in person but keep the device paired (and its printing). */
   const endSession = (goTo: '/lock' | '/login') => {
     disconnectRealtime();
+    void clearStationPass();
     setRole(null);
     setStaffInfo(null);
     setCrewTokenState(null);
@@ -312,6 +315,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const logoutToLogin = () => {
     disconnectRealtime();
+    void clearStationPass();
     // Signal the print sink to shut down its foreground service + notification.
     setSinkContext({ authed: false });
     void stopPrintSink();
@@ -338,6 +342,24 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   useEffect(() => {
     syncStationHost(deviceToken, venue?.id ?? null);
   }, [deviceToken, venue?.id]);
+
+  // Every signed-in device: keep a pass for the main station, so billing can
+  // carry on over the Wi-Fi when the internet drops (services/station.ts).
+  // Refreshed on sign-in, every few hours, and when the internet comes back.
+  const passRestaurantId = staffInfo?.restaurantId ?? null;
+  useEffect(() => {
+    if (!crewToken || !passRestaurantId) return;
+    const refresh = (force = false) => refreshStationPass(passRestaurantId, () => crewStation.pass(), force);
+    void refresh(true);
+    let wasOnline = getConnectivity().online;
+    const unsub = subscribeConnectivity(() => {
+      const online = getConnectivity().online;
+      if (online && !wasOnline) void refresh(true);
+      wasOnline = online;
+    });
+    const timer = setInterval(() => { if (getConnectivity().online) void refresh(); }, 30 * 60_000);
+    return () => { unsub(); clearInterval(timer); };
+  }, [crewToken, passRestaurantId]);
 
   // Device sign-in, live: removed / signed out / settings changed arrive as
   // pushes on this device's own channel (no polling). On reconnect we check

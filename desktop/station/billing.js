@@ -368,7 +368,7 @@ function createBilling(store, { now = () => new Date() } = {}) {
    * Take payment for the whole table. `idempotencyKey` makes a retried tap
    * (the Wi-Fi dropped before the answer came back) a no-op.
    */
-  function collect({ sessionId, splits, idempotencyKey, staff }) {
+  function collect({ sessionId, splits, idempotencyKey, cardReference = null, freeTable = false, staff }) {
     if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 8) throw new BillingError('IDEMPOTENCY_KEY_REQUIRED');
     const l = withImports(ledger());
     if (l.applied[idempotencyKey]) return l.applied[idempotencyKey];
@@ -378,6 +378,8 @@ function createBilling(store, { now = () => new Date() } = {}) {
     for (const sp of splits) {
       if (sp.method === 'DUE') throw new BillingError('DUE_NEEDS_INTERNET', 409);
       if (!OFFLINE_METHODS.has(sp.method)) throw new BillingError('BAD_METHOD');
+      // The Crew app sends the owner method's id as method_id.
+      if (sp.method === 'OTHER') sp.venue_method_id = sp.method_id ?? sp.venue_method_id;
       if (sp.method === 'OTHER' && !(snapshot().paymentMethods?.methods ?? []).some((m) => m.id === sp.venue_method_id)) {
         throw new BillingError('BAD_METHOD');
       }
@@ -403,7 +405,7 @@ function createBilling(store, { now = () => new Date() } = {}) {
       id: stId(),
       method: sp.method,
       venueMethodId: sp.method === 'OTHER' ? sp.venue_method_id : null,
-      reference: typeof sp.reference === 'string' ? sp.reference.slice(0, 64) : null,
+      reference: sp.method === 'CARD' && typeof cardReference === 'string' && cardReference.trim() ? cardReference.trim().slice(0, 64) : null,
       amount: Number(sp.amount),
       at,
       by: staff.id,
@@ -413,7 +415,7 @@ function createBilling(store, { now = () => new Date() } = {}) {
       success: true,
       session_id: s.id,
       status: 'paid',
-      payment_method: splits.length > 1 ? 'mixed' : made[0].method === 'CASH' ? 'cash' : made[0].method === 'UPI_DIRECT' ? 'upi_direct' : made[0].method.toLowerCase(),
+      payment_method: splits.length > 1 ? 'mixed' : made[0].method === 'UPI_DIRECT' ? 'upi_direct' : made[0].method.toLowerCase(),
       total: p.total,
       invoice_number: s.invoiceNumber,
       splits: made.map((m) => ({ method: m.method, amount: m.amount, payment_id: m.id })),
@@ -426,7 +428,38 @@ function createBilling(store, { now = () => new Date() } = {}) {
       sessionId: s.id, idempotencyKey, payments: made, billTotal: p.total,
       invoiceNumber: s.invoiceNumber, invoiceIssuedAt: s.invoiceIssuedAt, staffId: staff.id,
     });
+    // "Pay and free the table" in one tap.
+    if (freeTable) {
+      const l2 = ledger();
+      const s2 = l2.sessions[s.id];
+      s2.status = 'CLOSED';
+      s2.closedAt = now().toISOString();
+      commit(l2, 'session_closed', { sessionId: s.id, closedAt: s2.closedAt, staffId: staff.id, empty: false });
+    }
     return answer;
+  }
+
+  /** What the table still owes, in the Crew app's collectible shape. */
+  function collectible(sessionId) {
+    const l = withImports(ledger());
+    const s = getSession(l, sessionId);
+    const p = priceSession(s);
+    const due = Math.max(0, p.total - paidOf(s));
+    const orders = due > 0 ? s.orders.filter((o) => o.items.length > 0) : [];
+    return {
+      success: true,
+      data: {
+        sessionId: s.id,
+        orderIds: orders.map((o) => o.id),
+        orderCount: orders.length,
+        totalAmount: due,
+        orders: orders.map((o) => ({ id: o.id, total: o.items.reduce((a, i) => a + i.unitPrice * i.qty, 0), paymentStatus: 'PENDING' })),
+        tableNumber: s.tableNumber,
+        customerName: s.customerName,
+        customerPhone: s.customerPhone,
+        offline: true,
+      },
+    };
   }
 
   /** Free the table. Only a settled or empty bill can close offline. */
@@ -443,7 +476,7 @@ function createBilling(store, { now = () => new Date() } = {}) {
     return { success: true };
   }
 
-  return { tables, bill, openSession, placeOrder, finalizeInvoice, collect, closeSession, _priceSession: priceSession };
+  return { tables, bill, collectible, openSession, placeOrder, finalizeInvoice, collect, closeSession, _priceSession: priceSession };
 }
 
 module.exports = { createBilling, BillingError, financialYear };

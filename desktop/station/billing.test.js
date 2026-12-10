@@ -99,11 +99,11 @@ test('a full table offline: open, order, bill, pay, close', () => {
 
   const total = b.total_payable;
   const pay = billing.collect({ sessionId: open.session_id, staff, idempotencyKey: 'k-00000002',
-    splits: [{ method: 'CASH', amount: 500 }, { method: 'OTHER', venue_method_id: 'vm1', amount: total - 500 }] });
+    splits: [{ method: 'CASH', amount: 500 }, { method: 'OTHER', method_id: 'vm1', amount: total - 500 }] });
   assert.strictEqual(pay.payment_method, 'mixed');
   // The Wi-Fi dropped before the answer arrived; the phone taps again.
   assert.deepStrictEqual(billing.collect({ sessionId: open.session_id, staff, idempotencyKey: 'k-00000002',
-    splits: [{ method: 'CASH', amount: 500 }, { method: 'OTHER', venue_method_id: 'vm1', amount: total - 500 }] }), pay);
+    splits: [{ method: 'CASH', amount: 500 }, { method: 'OTHER', method_id: 'vm1', amount: total - 500 }] }), pay);
 
   billing.closeSession({ sessionId: open.session_id, staff });
   assert.strictEqual(billing.tables().find((t) => t.table_id === 't1').status, 'available');
@@ -185,11 +185,17 @@ test('LAN routes: pass required, cloud first, then billing', async () => {
     assert.strictEqual(bill.body.session_total, 480);
     const bad = await call('POST', '/v1/payments/collect-session', { session_id: sid, idempotency_key: 'k-http-001', splits: [{ method: 'CASH', amount: 1 }] });
     assert.deepStrictEqual([bad.status, bad.body.error], [409, 'AMOUNT_MISMATCH']);
+    const due = await call('GET', `/v1/sessions/${sid}/collectible`);
+    assert.strictEqual(due.body.data.totalAmount, bill.body.total_payable);
     const pay = await call('POST', '/v1/payments/collect-session', {
-      session_id: sid, idempotency_key: 'k-http-002', splits: [{ method: 'CARD', amount: bill.body.total_payable }],
+      session_id: sid, idempotency_key: 'k-http-002', card_reference: 'SLIP 0042', free_table: true,
+      splits: [{ method: 'CARD', amount: due.body.data.totalAmount }],
     });
     assert.strictEqual(pay.body.invoice_number, 'S1/2026-27/000001');
-    assert.strictEqual((await call('DELETE', `/v1/sessions/${sid}`)).status, 200);
+    assert.strictEqual(pay.body.payment_method, 'card');
+    assert.strictEqual((await call('GET', '/v1/tables')).body.tables.find((t) => t.table_id === 't1').status, 'available');
+    const paid = store.pending().find((e) => e.type === 'payment_collected').payload;
+    assert.strictEqual(paid.payments[0].reference, 'SLIP 0042');
     assert.strictEqual(store.pending().find((e) => e.type === 'order_placed').payload.order.placedBy, 'Ravi');
   } finally {
     server.close();

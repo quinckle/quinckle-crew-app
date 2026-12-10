@@ -25,6 +25,8 @@ const ALLOWED_HOSTS = new Set(
 
 /** Requests that hang forever would wedge a till mid-service. */
 const TIMEOUT_MS = 30_000;
+const STATION_PORT = Number(process.env.QUINCKLE_STATION_PORT) || 7420;
+const PRIVATE_V4 = /^(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}$/;
 
 /** Headers the renderer may not set — these belong to the transport. */
 const FORBIDDEN = new Set(['host', 'origin', 'referer', 'cookie', 'content-length', 'connection']);
@@ -39,10 +41,13 @@ function assertAllowed(rawUrl) {
   // localhost over http is permitted so a desktop build can be pointed at a
   // backend running on the same machine during development.
   const isLocal = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
-  if (url.protocol !== 'https:' && !(isLocal && url.protocol === 'http:')) {
+  // The venue's main station on the Wi-Fi (STATION.md): plain http, private
+  // address, station port only. Nothing else on the LAN is reachable.
+  const isStation = url.protocol === 'http:' && PRIVATE_V4.test(url.hostname) && Number(url.port) === STATION_PORT;
+  if (url.protocol !== 'https:' && !(isLocal && url.protocol === 'http:') && !isStation) {
     throw new Error('HTTP_INSECURE_URL');
   }
-  if (!ALLOWED_HOSTS.has(url.hostname) && !isLocal) throw new Error('HTTP_HOST_NOT_ALLOWED');
+  if (!ALLOWED_HOSTS.has(url.hostname) && !isLocal && !isStation) throw new Error('HTTP_HOST_NOT_ALLOWED');
   return url;
 }
 

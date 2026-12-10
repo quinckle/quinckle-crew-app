@@ -3,7 +3,8 @@ import type { LoyaltyNudge } from './invoiceTemplate';
 import { notifyOrderPlaced } from './deviceSignals';
 import type { KotOrderedBy } from './kotTemplate';
 import { API_BASE_URL } from '../constants/env';
-import { reportNetworkFailure, reportNetworkOk } from '../stores/connectivity';
+import { getConnectivity, reportNetworkFailure, reportNetworkOk } from '../stores/connectivity';
+import { markStationReachable, stationError, stationRoute, stationUrl, usableStation } from './station';
 import type { CancelReason } from '../constants/adjustmentReasons';
 import type { LivenessTelemetry } from './face';
 import type { Channel } from '../constants/channel';
@@ -59,6 +60,35 @@ interface RawCrewBypassResponse {
 
 // ── HTTP client ───────────────────────────────────────────────────────────────
 
+const STATION_TIMEOUT_MS = 8000;
+
+/** One call to the main station on the Wi-Fi, with this staffer's pass. */
+async function stationRequest<T>(method: string, path: string, body?: object): Promise<T> {
+  const p = usableStation();
+  if (!p) throw stationError('BAD_PASS', 401);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let res: Response;
+  try {
+    res = await Promise.race([
+      httpFetch(stationUrl(p, path), {
+        method,
+        headers: { 'Content-Type': 'application/json', 'X-Station-Pass': p.pass },
+        body: body ? JSON.stringify(body) : undefined,
+      }),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), STATION_TIMEOUT_MS); }),
+    ]);
+  } catch {
+    markStationReachable(false);
+    throw new Error('No internet, and the main station is not answering. Check the Wi-Fi.');
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  markStationReachable(true);
+  const json = await res.json().catch(() => null);
+  if (!res.ok || json?.ok === false) throw stationError(json?.error, res.status);
+  return json as T;
+}
+
 async function request<T>(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
@@ -68,6 +98,12 @@ async function request<T>(
 ): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(extraHeaders ?? {}) };
   if (useAuth && _crewToken) headers['Authorization'] = `Bearer ${_crewToken}`;
+
+  // No internet: what the venue's main station can do goes there (services/station.ts).
+  const toStation = useAuth ? stationRoute(method, path) : null;
+  if (toStation && !getConnectivity().online && usableStation()) {
+    return stationRequest<T>(method, toStation, body);
+  }
 
   let res: Response;
   try {
@@ -79,6 +115,15 @@ async function request<T>(
   } catch (err) {
     // No response at all: the device may have lost internet (stores/connectivity).
     reportNetworkFailure();
+    // Don't wait for the probe to decide: the station answers USE_CLOUD if it
+    // can still reach the cloud, and then the original failure stands.
+    if (toStation && usableStation()) {
+      try {
+        return await stationRequest<T>(method, toStation, body);
+      } catch (stationErr) {
+        if ((stationErr as { code?: string }).code !== 'USE_CLOUD' && (stationErr as { station?: true }).station) throw stationErr;
+      }
+    }
     throw err;
   }
   reportNetworkOk();
@@ -254,6 +299,14 @@ export interface CrewTableGroup { session_id: string; party_slot: number; label:
 // `groups` (shared seating): one entry per live party on the table, slot order.
 // Single-party tables have one entry mirroring the legacy top-level fields.
 export interface CrewTable { table_id: string; table_number: number; capacity: number; status: 'available' | 'occupied' | 'reserved' | 'offline'; session_id: string | null; occupied_since: string | null; expires_at?: string | null; customer_name?: string | null; customer_phone?: string | null; bill_subtotal?: number; bill_tax?: number; bill_total?: number; items_served?: number; items_total?: number; payment_settled?: boolean; bill_printed?: boolean; bill_out_of_date?: boolean; groups?: CrewTableGroup[]; max_parties?: number; }
+
+/** The venue's main station: this staffer's pass for when the internet drops. */
+export const crewStation = {
+  pass: () =>
+    request<{ success: boolean; data: { station: { id: string; lanAddress: string | null; lanPort: number | null; lastSeenAt: string | null } | null; pass: string | null; expiresAt?: string } }>(
+      'GET', '/api/crew/station-pass', undefined, true,
+    ),
+};
 
 export const crewTables = {
   list: () => request<{ tables: CrewTable[] }>('GET', '/api/crew/tables', undefined, true),

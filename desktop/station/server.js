@@ -11,6 +11,7 @@
  *   GET    /v1/tables
  *   POST   /v1/sessions                        { table_id }
  *   GET    /v1/sessions/:id/bill
+ *   GET    /v1/sessions/:id/collectible
  *   POST   /v1/sessions/:id/finalize-invoice
  *   DELETE /v1/sessions/:id
  *   POST   /v1/orders                          { session_id, items }
@@ -106,11 +107,13 @@ function createServer(ctx) {
       'GET /v1/tables': () => ({ tables: billing.tables() }),
       'POST /v1/sessions': (b) => billing.openSession({ tableId: b.table_id, staff }),
       'GET /v1/sessions/:id/bill': () => billing.bill(sid),
+      'GET /v1/sessions/:id/collectible': () => billing.collectible(sid),
       'POST /v1/sessions/:id/finalize-invoice': () => billing.finalizeInvoice({ sessionId: sid, staff }),
       'DELETE /v1/sessions/:id': () => billing.closeSession({ sessionId: sid, staff }),
       'POST /v1/orders': (b) => billing.placeOrder({ sessionId: b.session_id, items: b.items, staff }),
       'POST /v1/payments/collect-session': (b) => billing.collect({
-        sessionId: b.session_id, splits: b.splits, idempotencyKey: b.idempotency_key, staff,
+        sessionId: b.session_id, splits: b.splits, idempotencyKey: b.idempotency_key,
+        cardReference: b.card_reference ?? null, freeTable: b.free_table === true, staff,
       }),
     };
     const handler = handlers[route];
