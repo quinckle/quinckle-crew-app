@@ -3,6 +3,8 @@
 //
 //   node scripts/dev-env.mjs build     # EAS build of the Crew Dev APK (channel "dev")
 //   node scripts/dev-env.mjs update    # OTA the current code to Crew Dev phones
+//   node scripts/dev-env.mjs client    # EAS build of a Metro dev client (same app id,
+//                                      # replaces Crew Dev). Metro: EXPO_PUBLIC_APP_VARIANT=dev APP_VARIANT=dev npx expo start --dev-client --lan
 //
 // Why a script and not an eas.json profile / npm script: eas.json and
 // package.json are part of the runtime fingerprint. Adding a profile there
@@ -19,8 +21,8 @@ import path from 'node:path';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const easPath = path.join(root, 'eas.json');
 const cmd = process.argv[2];
-if (cmd !== 'build' && cmd !== 'update') {
-  console.error('usage: node scripts/dev-env.mjs build|update [extra eas args]');
+if (cmd !== 'build' && cmd !== 'update' && cmd !== 'client') {
+  console.error('usage: node scripts/dev-env.mjs build|update|client [extra eas args]');
   process.exit(1);
 }
 
@@ -32,10 +34,18 @@ eas.build.dev = {
   env: { APP_VARIANT: 'dev' },
   android: { buildType: 'apk', gradleCommand: ':app:assembleRelease' },
 };
+// Dev client: loads JS from Metro on the Mac, so edits show live, no OTA.
+eas.build.devclient = {
+  developmentClient: true,
+  distribution: 'internal',
+  channel: 'dev',
+  env: { APP_VARIANT: 'dev', EXPO_PUBLIC_APP_VARIANT: 'dev' },
+  android: { buildType: 'apk' },
+};
 
 const args =
-  cmd === 'build'
-    ? ['eas', 'build', '--profile', 'dev', '--platform', 'android', '--non-interactive', '--no-wait']
+  cmd === 'build' || cmd === 'client'
+    ? ['eas', 'build', '--profile', cmd === 'client' ? 'devclient' : 'dev', '--platform', 'android', '--non-interactive', '--no-wait']
     : ['eas', 'update', '--channel', 'dev', '--platform', 'android', '--non-interactive',
        '--message', process.env.MESSAGE || `dev: ${new Date().toISOString()}`];
 

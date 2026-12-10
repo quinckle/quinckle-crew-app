@@ -22,7 +22,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet } from './BottomSheet';
 import {
@@ -34,6 +34,7 @@ import {
   type ReasonOption,
 } from '../../constants/adjustmentReasons';
 import { QuinckleColors } from '../../constants/Colors';
+import { SheetTextInput } from './SheetTextInput';
 
 // ── Level 1: the chips ────────────────────────────────────────────────────────
 
@@ -85,7 +86,7 @@ export function ReasonChips({
       </View>
 
       {code === 'OTHER' ? (
-        <TextInput
+        <SheetTextInput
           style={styles.input}
           placeholder="Say what happened"
           placeholderTextColor={QuinckleColors.textMuted}

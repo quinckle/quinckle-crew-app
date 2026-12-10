@@ -1,7 +1,6 @@
 import React, { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import {
   ActivityIndicator,
-  Animated,
   AppState,
   FlatList,
   RefreshControl,
@@ -73,10 +72,10 @@ import { RiderRuns } from '../../components/delivery/RiderRuns';
 import { CAP, deliveryViewFor, hasCapability, type Capability } from '../../constants/capabilities';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useResyncOnReturn } from '../../hooks/useResyncOnReturn';
-import { expiryLevel, type ExpiryLevel } from '../../constants/sessionExpiry';
 import { isOffPremise, channelLabel, locationLabel as channelLocationLabel } from '../../constants/channel';
 import { announceNewOrders, isSpokenNewOrderNotification } from '../../services/voiceAlerts';
 import { alertsMuted } from '../../stores/offShift';
+import { startPaymentMethods } from '../../stores/paymentMethods';
 import { useMyClock } from '../../stores/myClock';
 import { AttendanceSheet } from '../../components/ui/AttendanceSheet';
 
@@ -93,45 +92,26 @@ async function playSound(file: any) {
   } catch { /* non-fatal */ }
 }
 
-// Compact session countdown for the table card — time only, no "left" label.
-// Returns null when there's no expiry to show. `danger` flags the last 10
-// minutes (and an already-expired session) so the card can tint it red.
 /**
- * Remaining-time chip for a floor-grid card. `occupiedSince` lets the urgency
- * scale to the venue's own turn time — see constants/sessionExpiry. It shares
- * that helper with the table detail screen on purpose: the threshold used to be
- * a 10-minute constant copy-pasted into both, and they had already drifted
- * (this one treated an expired table as danger, the detail screen did not).
+ * How long an occupied table has been open, for the floor-grid card notch:
+ * "<1m", "12m", "1h 12m". Tables no longer count down — nothing closes a
+ * table that has orders, so a long-open table is a nudge to settle it, not an
+ * alarm.
  */
-function formatTimeLeft(
-  expiresAt: string | null | undefined,
-  now: number,
-  occupiedSince?: string | null,
-): { text: string; level: ExpiryLevel } | null {
-  if (!expiresAt) return null;
-  const msLeft = new Date(expiresAt).getTime() - now;
-  if (Number.isNaN(msLeft)) return null;
-  const level = expiryLevel(msLeft, expiresAt, occupiedSince);
-  if (msLeft <= 0) return { text: 'Expired', level };
-  const h = Math.floor(msLeft / 3_600_000);
-  const m = Math.floor((msLeft % 3_600_000) / 60_000);
-  const text = h > 0 ? `${h}h ${m}m` : m > 0 ? `${m}m` : '<1m';
-  return { text, level };
+function formatOpenFor(occupiedSince: string | null | undefined, now: number): string | null {
+  if (!occupiedSince) return null;
+  const ms = now - new Date(occupiedSince).getTime();
+  if (Number.isNaN(ms)) return null;
+  if (ms < 60_000) return '<1m';
+  const h = Math.floor(ms / 3_600_000);
+  const m = Math.floor((ms % 3_600_000) / 60_000);
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
-/** Card timer notch past the end: "Over 8m" / "Over 1h 5m" reads better than a bare "Expired". */
 /** Every table card on the floor grid is exactly this tall (occupied, free and offline alike). */
 const TABLE_CARD_HEIGHT = 148;
 /** Card text scales with the phone's font size only up to this, so it can't spill past the fixed height. */
 const CARD_FONT_CAP = 1.15;
-
-function overdueText(expiresAt: string | null | undefined, now: number): string {
-  const msOver = expiresAt ? now - new Date(expiresAt).getTime() : NaN;
-  if (Number.isNaN(msOver) || msOver < 60_000) return 'Over';
-  const h = Math.floor(msOver / 3_600_000);
-  const m = Math.floor((msOver % 3_600_000) / 60_000);
-  return h > 0 ? `Over ${h}h ${m}m` : `Over ${m}m`;
-}
 
 Notifications.setNotificationHandler({
   handleNotification: async (n) => {
@@ -446,22 +426,9 @@ export default function StaffDashboard() {
   // End-of-service multi-select clear: toggle + the set of picked table ids.
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  // Single shared clock for every card's session countdown. Minute precision is
+  // Single shared clock for every card's open-for time. Minute precision is
   // all the grid needs, so one 30s tick is far cheaper than a per-card 1s timer.
   const [now, setNow] = useState(() => Date.now());
-  // One shared pulse for every card whose timer notch is running out — a
-  // single native-driven loop instead of one per card.
-  const notchPulse = useRef(new Animated.Value(1)).current;
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(notchPulse, { toValue: 0.55, duration: 800, useNativeDriver: true }),
-        Animated.timing(notchPulse, { toValue: 1, duration: 800, useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [notchPulse]);
   const [isLoadingMenu, setIsLoadingMenu] = useState(true);
   const [menuData, setMenuData] = useState<MenuRow[]>(MENU_DATA_INITIAL);
   const [expandedMenuItem, setExpandedMenuItem] = useState<string | null>(null);
@@ -570,7 +537,7 @@ export default function StaffDashboard() {
   // the table screen has.
 
   const isTakeawayPaid = (order: TakeawayOrder) =>
-    ['PAID_CASH', 'PAID_UPI_DIRECT', 'PAID_ONLINE', 'PAID_MIXED', 'WAIVED'].includes(String(order.paymentStatus ?? '').toUpperCase());
+    ['PAID_CASH', 'PAID_UPI_DIRECT', 'PAID_CARD', 'PAID_ONLINE', 'PAID_MIXED', 'WAIVED'].includes(String(order.paymentStatus ?? '').toUpperCase());
 
   const isTakeawayPendingCollection = (order: TakeawayOrder) =>
     ['PENDING_STAFF_COLLECTION', 'PENDING_CASH', 'PENDING_UPI_DIRECT', 'UNPAID'].includes(String(order.paymentStatus ?? '').toUpperCase());
@@ -612,6 +579,9 @@ export default function StaffDashboard() {
   const [qrSheet, setQrSheet] = useState<{ grandTotal: number } | null>(null);
   const { chooseInvoicePrinters, invoicePrinterSheet } = useInvoicePrinterPicker();
   const qrRunRef = useRef<((omitAmount: boolean) => void) | null>(null);
+
+  // Warm the payment-methods cache so the collect screen draws them instantly.
+  useEffect(() => { startPaymentMethods(staffInfo?.restaurantId); }, [staffInfo?.restaurantId]);
 
   useEffect(() => {
     const restaurantId = staffInfo?.restaurantId;
@@ -1426,19 +1396,19 @@ export default function StaffDashboard() {
     return () => { cancelled = true; };
   }, [staffInfo?.restaurantId]);
 
-  // Advance the shared clock every 30s so card countdowns stay current — but
-  // only while the Tables tab is open and at least one table has an expiry, so
+  // Advance the shared clock every 30s so open-for times stay current — but
+  // only while the Tables tab is open and at least one table is occupied, so
   // an idle floor never wakes the JS runtime.
-  const hasExpiringTable = useMemo(
-    () => tables.some((t) => t.status === 'occupied' && !!t.expiresAt),
+  const hasOpenTable = useMemo(
+    () => tables.some((t) => t.status === 'occupied' && !!t.occupiedSince),
     [tables],
   );
   useEffect(() => {
-    if (activeTab !== 'tables' || !hasExpiringTable) return;
+    if (activeTab !== 'tables' || !hasOpenTable) return;
     setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(id);
-  }, [activeTab, hasExpiringTable]);
+  }, [activeTab, hasOpenTable]);
 
   // KOT reconciliation — event-driven, no polling. Drain the server's unprinted
   // queue on mount, on every return to foreground, and whenever the waiter
@@ -2527,7 +2497,7 @@ export default function StaffDashboard() {
                       `${meta.color}55`,
                       'transparent',
                     ];
-                    // Status icons (served + paid) + session countdown for occupied cards.
+                    // Status icons (served + paid) + open-for time for occupied cards.
                     const total = item.itemsTotal ?? 0;
                     const showStatusIcons = item.status === 'occupied';
                     const allServed = showStatusIcons && total > 0 && (item.itemsServed ?? 0) >= total;
@@ -2537,7 +2507,7 @@ export default function StaffDashboard() {
                     const billPrinted = showStatusIcons && !paid && item.billPrintedUnpaid === true;
                     // Red: the printed bill is short — it must be reprinted before collecting.
                     const billStale = billPrinted && item.billOutOfDate === true;
-                    const timeLeft = item.status === 'occupied' ? formatTimeLeft(item.expiresAt, now, item.occupiedSince) : null;
+                    const openFor = item.status === 'occupied' ? formatOpenFor(item.occupiedSince, now) : null;
                     const isOccupied = item.status === 'occupied';
                     const selected = selectedIds.has(item.id);
                     // In select mode only occupied cards are actionable; others dim.
@@ -2626,16 +2596,12 @@ export default function StaffDashboard() {
                             )}
                           </View>
                         </View>
-                        {/* Top-right notch: session countdown, filled with the
-                            card's own border colour. Hidden in select mode,
-                            where that corner holds the select check. */}
-                        {timeLeft && !selectMode && (
-                          <Animated.View
-                            style={[
-                              styles.timerNotch,
-                              { backgroundColor: meta.color },
-                              (timeLeft.level === 'danger' || timeLeft.level === 'overdue') && { opacity: notchPulse },
-                            ]}
+                        {/* Top-right notch: how long the table has been open,
+                            filled with the card's own border colour. Hidden in
+                            select mode, where that corner holds the select check. */}
+                        {openFor && !selectMode && (
+                          <View
+                            style={[styles.timerNotch, { backgroundColor: meta.color }]}
                             pointerEvents="none"
                           >
                             <View style={styles.timerNotchFilletLeft}>
@@ -2646,15 +2612,11 @@ export default function StaffDashboard() {
                               <View style={[styles.timerNotchFilletFill, { backgroundColor: meta.color }]} />
                               <View style={styles.timerNotchFilletCut} />
                             </View>
-                            <Ionicons
-                              name={timeLeft.level === 'overdue' ? 'alert-circle' : 'time-outline'}
-                              size={12}
-                              color={QuinckleColors.background}
-                            />
+                            <Ionicons name="time-outline" size={12} color={QuinckleColors.background} />
                             <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.timerNotchText}>
-                              {timeLeft.level === 'overdue' ? overdueText(item.expiresAt, now) : timeLeft.text}
+                              {openFor}
                             </Text>
-                          </Animated.View>
+                          </View>
                         )}
                         {/* Bottom-right notch: served / bill printed / paid, together.
                             Grey until done; printed is amber (red when the bill is short). */}

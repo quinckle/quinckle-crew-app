@@ -15,8 +15,6 @@ import { useInvoicePrinterPicker } from '../../hooks/useInvoicePrinterPicker';
 import { loyaltyApi, type CrewLadder } from '../../services/api';
 import type { InvoiceBill, LoyaltyNudge } from '../../services/invoiceTemplate';
 import { useAuth } from '../../context/AuthContext';
-import { useCountdown } from '../../hooks/useCountdown';
-import { expiryLevel, expiryColor, expiryChipStyle } from '../../constants/sessionExpiry';
 import { subscribeChannel } from '../../services/realtime';
 import { SwapTableSheet } from '../../components/ui/SwapTableSheet';
 import { QrChoiceSheet } from '../../components/ui/QrChoiceSheet';
@@ -228,7 +226,7 @@ export default function TableDetail() {
    * `edgeToEdgeEnabled` is on, so Android draws this app UNDER the system
    * navigation bar. The bar used to hardcode 24px, which happens to clear a
    * gesture-nav pill (~16-24px) but NOT the 3-button nav bar (~48px) — on those
-   * devices the system buttons sat on top of "Send to Payment Collection".
+   * devices the system buttons sat on top of "Collect payment".
    *
    * The Math.max floor keeps the old 24px on any device that reports no inset,
    * so nothing regresses where it already looked right.
@@ -246,7 +244,7 @@ export default function TableDetail() {
   // sit in a left pane, ordered items alone fill the right pane. Phone and
   // tablet-portrait keep the original single-column stack.
   const { isWide } = useResponsive();
-  const { tableId, sessionId: paramSessionId, tableDbId, occupiedSince, expiresAt: paramExpiresAt, customerName: paramCustomerName, customerPhone: paramCustomerPhone, groupLabel: paramGroupLabel, zoneName: paramZoneName, startOrder, placedAmount, placedCount } = useLocalSearchParams<{ tableId: string; sessionId: string; tableDbId: string; occupiedSince: string; expiresAt: string; customerName: string; customerPhone: string; groupLabel?: string; zoneName?: string; startOrder?: string; placedAmount?: string; placedCount?: string }>();
+  const { tableId, sessionId: paramSessionId, tableDbId, occupiedSince, customerName: paramCustomerName, customerPhone: paramCustomerPhone, groupLabel: paramGroupLabel, zoneName: paramZoneName, startOrder, placedAmount, placedCount } = useLocalSearchParams<{ tableId: string; sessionId: string; tableDbId: string; occupiedSince: string; expiresAt: string; customerName: string; customerPhone: string; groupLabel?: string; zoneName?: string; startOrder?: string; placedAmount?: string; placedCount?: string }>();
   const router = useRouter();
   const { staffInfo } = useAuth();
 
@@ -270,41 +268,25 @@ export default function TableDetail() {
   // `qrRunRef` holds the print runner the chosen option invokes.
   const [qrSheet, setQrSheet] = useState<{ grandTotal: number } | null>(null);
   const qrRunRef = useRef<((omitAmount: boolean) => void) | null>(null);
-  const [expiresAt, setExpiresAt] = useState<string | null>(paramExpiresAt || null);
-  const countdown = useCountdown(expiresAt);
-  // Urgency scales with the venue's own turn time — see constants/sessionExpiry.
-  // `overdue` is included deliberately: the old fixed-threshold check required
-  // totalMs > 0, so a table that had actually run out went from red back to a
-  // calm grey "Expired" — relaxing at the moment it should escalate.
-  const expiry = expiresAt ? expiryLevel(countdown.totalMs, expiresAt, occupiedSince) : 'normal';
-  const isNearExpiry = expiry === 'danger' || expiry === 'overdue';
-  const expiryFg = expiryColor(expiry);
-  const countdownStr = countdown.totalMs > 0
-    ? countdown.h > 0
-      ? `${countdown.h}h ${String(countdown.m).padStart(2, '0')}m`
-      : `${String(countdown.m).padStart(2, '0')}:${String(countdown.s).padStart(2, '0')}`
-    : countdown.expired ? 'Expired' : null;
-
-  // Elapsed counter — used when no expiresAt is available
-  const [elapsed, setElapsed] = useState(() => {
+  // How long the table has been open: "<1m", "12m", "1h 12m". Tables no
+  // longer count down — nothing closes a table that has orders (backend
+  // services/table-timer.ts) — so a long-open table is a nudge, not an alarm.
+  const openForText = useCallback(() => {
     if (!occupiedSince) return '';
-    const ms = new Date(occupiedSince).getTime();
-    const secs = Math.floor((Date.now() - ms) / 1000);
-    const m = Math.floor(secs / 60); const s = secs % 60;
-    return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
-  });
-  useEffect(() => {
-    if (!occupiedSince) return;
-    const ms = new Date(occupiedSince).getTime();
-    const id = setInterval(() => {
-      const secs = Math.floor((Date.now() - ms) / 1000);
-      const h = Math.floor(secs / 3600);
-      const m = Math.floor((secs % 3600) / 60);
-      const s = secs % 60;
-      setElapsed(h > 0 ? `${h}h ${String(m).padStart(2,'0')}m` : `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`);
-    }, 1000);
-    return () => clearInterval(id);
+    const ms = Date.now() - new Date(occupiedSince).getTime();
+    if (Number.isNaN(ms)) return '';
+    if (ms < 60_000) return '<1m';
+    const h = Math.floor(ms / 3_600_000);
+    const m = Math.floor((ms % 3_600_000) / 60_000);
+    return h > 0 ? `${h}h ${m}m` : `${m}m`;
   }, [occupiedSince]);
+  const [elapsed, setElapsed] = useState(openForText);
+  useEffect(() => {
+    setElapsed(openForText());
+    if (!occupiedSince) return;
+    const id = setInterval(() => setElapsed(openForText()), 30_000);
+    return () => clearInterval(id);
+  }, [occupiedSince, openForText]);
 
   const [restaurantInvoiceMeta, setRestaurantInvoiceMeta] = useState<{
     address?: string | null;
@@ -387,7 +369,6 @@ export default function TableDetail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startOrder]);
 
-  const [isRequestingCollection, setIsRequestingCollection] = useState(false);
 
   // UPI QR generator
   const [upiId, setUpiId]           = useState<string | null>(null);
@@ -418,9 +399,6 @@ export default function TableDetail() {
   const [swapOpen, setSwapOpen] = useState(false);
   const [swapSubmitting, setSwapSubmitting] = useState(false);
 
-  // Extend time bottom sheet
-  const [extendSheetOpen, setExtendSheetOpen] = useState(false);
-  const [extendingMins, setExtendingMins] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   // Pull-to-refresh with a real spinner (was hardcoded refreshing={false}).
@@ -477,30 +455,6 @@ export default function TableDetail() {
   const closeDialog = () => setDialog(prev => ({ ...prev, visible: false }));
   const showDialog = (title: string, message: string, actions: typeof dialog['actions']) => {
     setDialog({ visible: true, title, message, actions: actions.map(a => ({ ...a, onPress: () => { closeDialog(); a.onPress(); } })) });
-  };
-
-  // Extend the table's session timer — called from the bottom sheet tiles.
-  const extendTime = async (minutes: 15 | 30 | 45 | 60) => {
-    if (!tableDbId || extendingMins) return;
-    setExtendingMins(minutes);
-    try {
-      const res = await crewTables.extendSession(tableDbId, minutes);
-      setExpiresAt(res.data.expiresAt);
-      setExtendSheetOpen(false);
-    } catch (e: any) {
-      const code = e?.error || e?.message || '';
-      const msg = code === 'NO_ACTIVE_SESSION'
-        ? 'This table has no active session to extend.'
-        : 'Could not extend the timer. Please try again.';
-      showDialog('Could not extend', msg, [{ label: 'OK', onPress: () => {} }]);
-    } finally {
-      setExtendingMins(null);
-    }
-  };
-
-  const openExtendMenu = () => {
-    setActionMenuOpen(false);
-    setExtendSheetOpen(true);
   };
 
   // ── Serving is instant on screen; the server catches up behind it ──
@@ -580,7 +534,6 @@ export default function TableDetail() {
     setBillPaymentMethod(bill.payment_method);
     setBillDueAmount(bill.due_amount);
     setBillSplits(bill.splits);
-    if (bill.expires_at !== undefined) setExpiresAt(bill.expires_at ?? null);
     if (bill.customer_name !== undefined) setSessionCustomerName(bill.customer_name ?? null);
     if (bill.customer_phone !== undefined) setSessionCustomerPhone(bill.customer_phone ?? null);
     if (bill.buyer_gstin !== undefined) setSessionBuyerGstin(bill.buyer_gstin ?? null);
@@ -1054,40 +1007,27 @@ export default function TableDetail() {
   // longer offers a "Collect Cash" action because cash collection is driven
   // by diner-initiated cash checkouts (paymentStatus: PENDING_CASH).
 
-  const requestCollection = async () => {
-    if (isPaid || !sessionId || isRequestingCollection || grandTotal <= 0 || orders.length === 0) return;
-    setIsRequestingCollection(true);
-    try {
-      // Flag the session's orders PENDING_STAFF_COLLECTION server-side (so
-      // other devices / the dashboard see them), then jump STRAIGHT to this
-      // table's collection sheet — no detour through the stacked cash-collection
-      // list. The bill refetch happens in the background; the focus effect
-      // re-syncs this screen when the crew comes back anyway.
-      const res = await crewSessions.requestCollection(sessionId, sessionCustomerPhone ?? '', sessionCustomerName ?? null);
-      void loadBill();
-      const orderIds = res?.data?.orderIds?.length ? res.data.orderIds : orders.map(o => o.order_id);
-      const amount = Number(res?.data?.totalAmount ?? 0) > 0 ? Number(res.data.totalAmount) : grandTotal;
-      router.push({
-        pathname: '/(staff)/payment-collect',
-        params: {
-          orderId: orderIds[0] ?? '',
-          sessionId,
-          orderIds: JSON.stringify(orderIds),
-          tableNumber: String(tableNum ?? ''),
-          amount: String(amount),
-          customerName: sessionCustomerName ?? '',
-          customerPhone: sessionCustomerPhone ?? '',
-        },
-      });
-    } catch (err: any) {
-      showDialog(
-        'Could not create collection request',
-        err?.message ?? 'Please try again from the Payment Collection screen.',
-        [{ label: 'OK', onPress: () => {} }],
-      );
-    } finally {
-      setIsRequestingCollection(false);
-    }
+  // Opens at once. The collection screen raises the request itself behind its
+  // placeholder, so nothing can be recorded before the server has taken it.
+  const openingCollect = useRef(false);
+  useFocusEffect(useCallback(() => { openingCollect.current = false; }, []));
+  const requestCollection = () => {
+    if (isPaid || !sessionId || openingCollect.current || grandTotal <= 0 || orders.length === 0) return;
+    openingCollect.current = true;
+    const orderIds = orders.map(o => o.order_id);
+    router.push({
+      pathname: '/(staff)/payment-collect',
+      params: {
+        orderId: orderIds[0] ?? '',
+        sessionId,
+        orderIds: JSON.stringify(orderIds),
+        tableNumber: String(tableNum ?? ''),
+        amount: String(grandTotal),
+        customerName: sessionCustomerName ?? '',
+        customerPhone: sessionCustomerPhone ?? '',
+        request: '1',
+      },
+    });
   };
 
   // ── Print handlers ──────────────────────────────────────────────────────────
@@ -1614,22 +1554,16 @@ export default function TableDetail() {
             </View>
           </>
         ) : null}
-        {(countdownStr || elapsed) ? (
+        {elapsed ? (
           <>
             <View style={styles.sessionInfoSep} />
             <View style={styles.sessionInfoRow}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <Ionicons
-                  name={expiry === 'overdue' ? 'alert-circle-outline' : 'timer-outline'}
-                  size={13}
-                  color={countdownStr ? expiryFg : QuinckleColors.textSecondary}
-                />
-                <Text style={[styles.sessionInfoLabel, countdownStr ? { color: expiryFg } : null]}>
-                  {!countdownStr ? 'Active for' : expiry === 'overdue' ? 'Over by' : 'Time left'}
-                </Text>
+                <Ionicons name="time-outline" size={13} color={QuinckleColors.textSecondary} />
+                <Text style={styles.sessionInfoLabel}>Open for</Text>
               </View>
-              <Text style={[styles.sessionInfoValueStrong, { fontVariant: ['tabular-nums'] as any }, countdownStr ? { color: expiryFg } : null]}>
-                {countdownStr ?? elapsed}
+              <Text style={[styles.sessionInfoValueStrong, { fontVariant: ['tabular-nums'] as any }]}>
+                {elapsed}
               </Text>
             </View>
           </>
@@ -2160,14 +2094,12 @@ export default function TableDetail() {
       title={`Table T${tableNum}${groupLabel ? ` · ${groupLabel}` : ''}`}
     >
       <View style={styles.actionSheetGroup}>
-        {actionSheetRow({ key: 'swap', icon: 'swap-horizontal', label: 'Swap table', onPress: () => { void openSwapModal(); } })}
-        {actionSheetRow({ key: 'extend', icon: 'time-outline', label: 'Extend time', onPress: openExtendMenu, last: isPaid })}
+        {actionSheetRow({ key: 'swap', icon: 'swap-horizontal', label: 'Swap table', onPress: () => { void openSwapModal(); }, last: isPaid })}
         {!isPaid && actionSheetRow({
           key: 'collect', icon: 'checkmark-circle-outline',
-          label: isRequestingCollection ? 'Requesting...' : 'Send to Payment Collection',
+          label: 'Collect payment',
           color: QuinckleColors.success,
-          disabled: isRequestingCollection,
-          onPress: () => { setActionMenuOpen(false); void requestCollection(); },
+          onPress: () => { setActionMenuOpen(false); requestCollection(); },
           last: true,
         })}
       </View>
@@ -2183,11 +2115,9 @@ export default function TableDetail() {
   );
 
   // Phone header: a centred nav bar. The title opens session details (it
-  // replaces the separate ⓘ target), and the timer is a status line under it —
-  // grey with time to spare, amber running low, red overdue.
-  const statusText = countdownStr
-    ? countdownStr === 'Expired' ? 'Time up' : `${countdownStr} left`
-    : elapsed ? `Seated ${elapsed}` : '';
+  // replaces the separate ⓘ target), and how long the table has been open is
+  // a status line under it.
+  const statusText = elapsed ? `Open ${elapsed}` : '';
   // Same shape as the adjust-bill header: the table as the title, where it sits
   // beneath. A venue without zones gets "Dine-in" so the line never collapses.
   const zoneLabel = (paramZoneName ?? '').trim() || 'Dine-in';
@@ -2213,7 +2143,7 @@ export default function TableDetail() {
         <View style={styles.navStatusRow}>
           <Text style={styles.navZone} numberOfLines={1}>{zoneLabel}</Text>
           {!!statusText && (
-            <Text style={[styles.navStatus, countdownStr && expiry !== 'normal' ? { color: expiryFg } : null]}>
+            <Text style={styles.navStatus}>
               {' · '}{statusText}
             </Text>
           )}
@@ -2265,15 +2195,11 @@ export default function TableDetail() {
         </View>
         <View style={styles.headerRight}>
           {/* The one session field that changes and that staff act on. */}
-          {(countdownStr || elapsed) ? (
-            <View style={[styles.headerTimeChip, countdownStr ? expiryChipStyle(expiry) : null]}>
-              <Ionicons
-                name={expiry === 'overdue' ? 'alert-circle-outline' : 'timer-outline'}
-                size={12}
-                color={countdownStr ? expiryFg : QuinckleColors.textSecondary}
-              />
-              <Text style={[styles.headerTimeText, countdownStr ? { color: expiryFg } : null]}>
-                {countdownStr ?? elapsed}
+          {elapsed ? (
+            <View style={styles.headerTimeChip}>
+              <Ionicons name="time-outline" size={12} color={QuinckleColors.textSecondary} />
+              <Text style={styles.headerTimeText}>
+                {elapsed}
               </Text>
             </View>
           ) : null}
@@ -2328,16 +2254,13 @@ export default function TableDetail() {
             <View style={styles.railFooter}>
               {!isPaid && grandTotal > 0 && orders.length > 0 ? (
                 <TouchableOpacity
-                  style={[styles.collectBtn, isRequestingCollection && { opacity: 0.65 }]}
-                  onPress={() => { setIsExpanded(false); void requestCollection(); }}
-                  disabled={isRequestingCollection}
+                  style={styles.collectBtn}
+                  onPress={() => { setIsExpanded(false); requestCollection(); }}
                   activeOpacity={0.85}
                 >
-                  {isRequestingCollection
-                    ? <ActivityIndicator size="small" color="#fff" />
-                    : <Ionicons name="cash-outline" size={16} color="#fff" />}
+                  <Ionicons name="cash-outline" size={16} color="#fff" />
                   <Text style={styles.collectBtnText}>
-                    {isRequestingCollection ? 'Creating request...' : 'Send to Payment Collection'}
+                    Collect payment
                   </Text>
                 </TouchableOpacity>
               ) : isPaid ? (
@@ -2359,6 +2282,8 @@ export default function TableDetail() {
                       : billPaymentMethod === 'waived' ? 'Waived'
                       : billPaymentMethod === 'cash' ? 'Settled · Cash'
                       : billPaymentMethod === 'upi_direct' ? 'Settled · UPI'
+                      : billPaymentMethod === 'card' ? 'Settled · Card'
+                      : billPaymentMethod === 'other' ? `Settled · ${billSplits?.find(x => x.method === 'OTHER')?.method_name ?? 'Other'}`
                       : billPaymentMethod === 'mixed' ? 'Settled · Split'
                       : 'Settled'}
                   </Text>
@@ -2409,6 +2334,8 @@ export default function TableDetail() {
                       : billPaymentMethod === 'waived' ? 'Waived'
                       : billPaymentMethod === 'cash' ? 'via Cash'
                       : billPaymentMethod === 'upi_direct' ? 'via UPI'
+                      : billPaymentMethod === 'card' ? 'via Card'
+                      : billPaymentMethod === 'other' ? `via ${billSplits?.find(x => x.method === 'OTHER')?.method_name ?? 'Other'}`
                       : billPaymentMethod === 'mixed' ? 'Split'
                       : 'Settled'
                       : 'Pending'}
@@ -2445,21 +2372,16 @@ export default function TableDetail() {
 
           {!isPaid && grandTotal > 0 && orders.length > 0 && (
             <TouchableOpacity
-              style={[styles.collectBtn, isRequestingCollection && { opacity: 0.65 }]}
+              style={styles.collectBtn}
               onPress={() => {
                 setIsExpanded(false);
-                void requestCollection();
+                requestCollection();
               }}
-              disabled={isRequestingCollection}
               activeOpacity={0.85}
             >
-              {isRequestingCollection ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <Ionicons name="cash-outline" size={16} color="#fff" />
-              )}
+              <Ionicons name="cash-outline" size={16} color="#fff" />
               <Text style={styles.collectBtnText}>
-                {isRequestingCollection ? 'Creating request...' : 'Send to Payment Collection'}
+                Collect payment
               </Text>
             </TouchableOpacity>
           )}
@@ -2638,54 +2560,6 @@ export default function TableDetail() {
         onSwap={confirmSwap}
         submitting={swapSubmitting}
       />
-
-      {/* ── Extend time bottom sheet ── */}
-      <BottomSheet
-        visible={extendSheetOpen}
-        onClose={() => !extendingMins && setExtendSheetOpen(false)}
-        title="Extend session"
-      >
-        <Text style={styles.extendSub}>
-          {countdownStr
-            ? `${isNearExpiry ? '⚠️ ' : ''}${countdownStr} remaining on T${tableNum}`
-            : `Active session on T${tableNum}`}
-        </Text>
-
-        <View style={styles.extendGrid}>
-          {([15, 30, 45, 60] as const).map(mins => {
-            const busy = extendingMins === mins;
-            const newExpiry = (() => {
-              const base = expiresAt ? new Date(expiresAt) : new Date();
-              base.setMinutes(base.getMinutes() + mins);
-              return `${String(base.getHours()).padStart(2, '0')}:${String(base.getMinutes()).padStart(2, '0')}`;
-            })();
-            return (
-              <TouchableOpacity
-                key={mins}
-                style={[styles.extendTile, !!extendingMins && !busy && { opacity: 0.4 }]}
-                onPress={() => { void extendTime(mins); }}
-                disabled={!!extendingMins}
-                activeOpacity={0.8}
-              >
-                {busy ? (
-                  <ActivityIndicator color={QuinckleColors.primary} />
-                ) : (
-                  <>
-                    <Text style={styles.extendTileMins}>+{mins}</Text>
-                    <Text style={styles.extendTileUnit}>min</Text>
-                    {expiresAt && (
-                      <Text style={styles.extendTileExpiry}>until {newExpiry}</Text>
-                    )}
-                  </>
-                )}
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        <View style={{ height: Spacing.md }} />
-      </BottomSheet>
-
 
       {/* Structured free-table decision (uncollected payment) */}
       <Modal visible={freeModalOpen} transparent animationType="fade" onRequestClose={() => setFreeModalOpen(false)}>
@@ -3511,47 +3385,4 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 
-  // Extend time sheet
-  extendSub: {
-    ...Typography.caption,
-    color: QuinckleColors.textMuted,
-    paddingHorizontal: Spacing.xl,
-    marginBottom: Spacing.lg,
-  },
-  extendGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingHorizontal: Spacing.xl,
-    gap: Spacing.md,
-  },
-  extendTile: {
-    width: '46%',
-    backgroundColor: QuinckleColors.surfaceElevated,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    borderColor: QuinckleColors.border,
-    paddingVertical: Spacing.xl,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-    minHeight: 88,
-  },
-  extendTileMins: {
-    fontSize: 30,
-    fontWeight: '800',
-    color: QuinckleColors.primary,
-    letterSpacing: -1,
-  },
-  extendTileUnit: {
-    ...Typography.micro,
-    color: QuinckleColors.textMuted,
-    fontWeight: '600',
-    textTransform: 'uppercase' as const,
-    letterSpacing: 0.8,
-  },
-  extendTileExpiry: {
-    ...Typography.micro,
-    color: QuinckleColors.textTertiary,
-    marginTop: 4,
-  },
 });

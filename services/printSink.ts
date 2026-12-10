@@ -190,6 +190,8 @@ export async function drainPendingPrintJobs(): Promise<void> {
         // The queue addresses ONE printer per job now, so print exactly there
         // rather than fanning out again across everything this device drives.
         printerId: job.printerId,
+        // A catch-up print of an order placed minutes ago gets the LATE band.
+        markLate: true,
         ...(isReprint ? { dedupeKey: `reprint:${job.id}:${job.reprintRequestedAt ?? ''}` } : {}),
       },
     );

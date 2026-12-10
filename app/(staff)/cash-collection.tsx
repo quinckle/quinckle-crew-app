@@ -564,7 +564,8 @@ export default function CashCollectionScreen() {
             // row leads with the payment method (the table is in the header).
             const c = item.data;
             const cIsTakeaway = isOffPremise(c.channel);
-            const cMethodLabel = String(c.method).toLowerCase() === 'upi_direct' ? 'UPI Direct' : 'Cash';
+            const cMethod = String(c.method).toLowerCase();
+            const cMethodLabel = cMethod === 'upi_direct' ? 'UPI Direct' : cMethod === 'card' ? 'Card' : 'Cash';
             const cLabel = cIsTakeaway
               ? `${c.pickupToken ?? 'Takeaway'} · ${cMethodLabel}`
               : cMethodLabel;

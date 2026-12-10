@@ -14,11 +14,12 @@
  */
 
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet } from './BottomSheet';
 import { crewAuthorization, type PrivilegedAction } from '../../services/api';
 import { QuinckleColors } from '../../constants/Colors';
+import { SheetTextInput } from './SheetTextInput';
 
 /** Errors that mean "a PIN would fix this". */
 const NEEDS_PIN = new Set(['AUTHORIZATION_REQUIRED', 'ADMIN_REQUIRED']);
@@ -151,7 +152,7 @@ function ManagerPinSheet({
           {amount != null && amount > 0 ? ` (₹${Math.round(amount)})` : ''}.
         </Text>
 
-        <TextInput
+        <SheetTextInput
           style={styles.input}
           value={pin}
           onChangeText={(t) => setPin(t.replace(/\D/g, '').slice(0, 8))}

@@ -3,6 +3,7 @@ import type { LoyaltyNudge } from './invoiceTemplate';
 import { notifyOrderPlaced } from './deviceSignals';
 import type { KotOrderedBy } from './kotTemplate';
 import { API_BASE_URL } from '../constants/env';
+import { reportNetworkFailure, reportNetworkOk } from '../stores/connectivity';
 import type { CancelReason } from '../constants/adjustmentReasons';
 import type { LivenessTelemetry } from './face';
 import type { Channel } from '../constants/channel';
@@ -68,11 +69,19 @@ async function request<T>(
   const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(extraHeaders ?? {}) };
   if (useAuth && _crewToken) headers['Authorization'] = `Bearer ${_crewToken}`;
 
-  const res = await httpFetch(`${API_BASE_URL}${path}`, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let res: Response;
+  try {
+    res = await httpFetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (err) {
+    // No response at all: the device may have lost internet (stores/connectivity).
+    reportNetworkFailure();
+    throw err;
+  }
+  reportNetworkOk();
 
   // Guard against non-JSON responses (e.g. Render.com cold-start splash / 502
   // HTML page). res.json() would otherwise throw a cryptic
@@ -470,9 +479,10 @@ export interface SessionBill {
   breakdown?: BillBreakdown;
   // 'due' = fully on khata (pay later); 'waived' = written off. due_amount
   // carries the khata portion when a split left part of the bill on credit.
-  payment_method?: 'cash' | 'upi_direct' | 'mixed' | 'due' | 'waived';
+  payment_method?: 'cash' | 'upi_direct' | 'card' | 'other' | 'mixed' | 'due' | 'waived';
   due_amount?: number;
-  splits?: Array<{ method: 'CASH' | 'UPI_DIRECT'; amount: number }>;
+  /** OTHER splits carry the owner's method name + colour. */
+  splits?: Array<{ method: 'CASH' | 'UPI_DIRECT' | 'CARD' | 'OTHER'; amount: number; method_name?: string; method_hex?: string }>;
   /** Sessions merged INTO this one — shown beside the ref so staff/kitchen see
    *  a unified bill spans more than one original scan. Absent when none. */
   merged_from?: Array<{ session_ref: string; table_number: number | null }>;
@@ -528,10 +538,14 @@ export interface LedgerSummary {
   commissionRate: number;
   pgFeeRate: number;
   /** Revenue split by collected payment method (over all paid sessions in range). */
-  paymentBreakdown?: { cash: number; upiDirect: number; gateway: number };
+  paymentBreakdown?: { cash: number; upiDirect: number; gateway: number; card?: number; other?: number;
+    /** The owner's own methods, one entry each. */
+    others?: { id: string; name: string; hex: string; amount: number }[] };
 }
 
 export interface LedgerSession {
+  /** Owner-made methods used on this bill (method OTHER). */
+  otherMethods?: { id: string; name: string; hex: string; amount: number }[];
   id: string;
   sessionRef?: string;
   shortId: string;
@@ -602,9 +616,17 @@ export interface SessionCollectible {
   tableNumber: number;
   customerName: string | null;
   customerPhone: string | null;
+  /** The crew's own note on this bill. */
+  note?: string | null;
 }
 
 export const crewSessions = {
+  /** Empty clears it. Never printed for the guest. */
+  saveNote: (sessionId: string, note: string) =>
+    request<{ success: boolean; data: { note: string | null } }>(
+      'PATCH', `/api/crew/sessions/${sessionId}/note`, { note }, true
+    ),
+
   // newParty (shared seating): seat a SEPARATE party on an occupied table —
   // the backend assigns the next free party slot (409 TABLE_PARTIES_FULL at cap).
   start: (tableId: string, newParty?: boolean) =>
@@ -1221,14 +1243,27 @@ export interface PendingPaymentIntent {
 
 // DUE = khata: that portion is NOT collected — the backend opens a Due against
 // the customer's phone (required) for later settlement on the Dues screen.
-export type CollectSplitMethod = 'CASH' | 'UPI_DIRECT' | 'DUE';
+/** OTHER = one of the owner's own methods; its split carries `method_id`. */
+export type CollectSplitMethod = 'CASH' | 'UPI_DIRECT' | 'CARD' | 'OTHER' | 'DUE';
+/** A split as sent to /collect: OTHER needs the method's id. */
+export type CollectSplit = { method: CollectSplitMethod; amount: number; method_id?: string | null };
+/** A method the owner created in Partner (Zomato Pay, Paytm…). */
+export type VenuePaymentMethod = { id: string; name: string; color: string; hex: string; enabled: boolean; sortOrder: number };
+export type CrewPaymentMethods = { card_enabled: boolean; methods: VenuePaymentMethod[] };
 export interface CollectDueOptions {
   customerPhone: string;
   customerName?: string | null;
   dueDate?: string | null; // YYYY-MM-DD
 }
 
+/** What the backend did to the table after a collect with free_table. */
+export type CollectTableResult = { freed: boolean; remaining_orders: number | null; free_failed: boolean };
+
 export const crewPayments = {
+  /** Card on/off + the owner's own methods. Cached by stores/paymentMethods. */
+  methods: () =>
+    request<{ success: true; data: CrewPaymentMethods }>('GET', '/api/crew/payments/methods', undefined, true),
+
   // v3: Unified Collection endpoint. Supports splits, one per method:
   // [{method:'CASH', amount:200},{method:'UPI_DIRECT', amount:320}] or a khata
   // remainder [{method:'CASH', amount:300},{method:'DUE', amount:200}].
@@ -1237,32 +1272,40 @@ export const crewPayments = {
   collectPayment: (
     orderId: string,
     staffId: string,
-    splits: { method: CollectSplitMethod; amount: number }[],
+    splits: CollectSplit[],
     idempotencyKey: string,
     upiReference?: string | null,
     dueOptions?: CollectDueOptions | null,
+    /** Card slip: last 4 digits or approval code (optional). */
+    cardReference?: string | null,
+    /** Close the table in the same call once nothing is left to collect. */
+    freeTable?: boolean,
   ) =>
     request<{
       success: true;
       order_id: string;
       session_id: string;
       status: 'paid';
-      payment_method: 'cash' | 'upi_direct' | 'mixed' | 'due';
+      payment_method: 'cash' | 'upi_direct' | 'card' | 'other' | 'mixed' | 'due';
       total: number;
       splits: { method: CollectSplitMethod; amount: number; payment_id: string }[];
       due_amount?: number;
       due_id?: string | null;
       collected_by: string;
       paid_at: string;
+      /** Only when freeTable was sent and the backend supports it. */
+      table?: CollectTableResult;
     }>('POST', '/api/crew/payments/collect', {
       order_id:      orderId,
       staff_id:      staffId,
       splits,
       idempotency_key: idempotencyKey,
       upi_reference: upiReference ?? null,
+      card_reference: cardReference ?? null,
       customer_phone: dueOptions?.customerPhone ?? null,
       customer_name:  dueOptions?.customerName ?? null,
       due_date:       dueOptions?.dueDate ?? null,
+      ...(freeTable ? { free_table: true } : {}),
     }, true),
 
   // v3 (whole table): settle EVERY pending order the card was showing in one
@@ -1272,23 +1315,28 @@ export const crewPayments = {
     sessionId: string,
     orderIds: string[],
     staffId: string,
-    splits: { method: CollectSplitMethod; amount: number }[],
+    splits: CollectSplit[],
     idempotencyKey: string,
     upiReference?: string | null,
     dueOptions?: CollectDueOptions | null,
+    /** Card slip: last 4 digits or approval code (optional). */
+    cardReference?: string | null,
+    /** Close the table in the same call once nothing is left to collect. */
+    freeTable?: boolean,
   ) =>
     request<{
       success: true;
       session_id: string;
       order_ids: string[];
       status: 'paid';
-      payment_method: 'cash' | 'upi_direct' | 'mixed' | 'due';
+      payment_method: 'cash' | 'upi_direct' | 'card' | 'other' | 'mixed' | 'due';
       total: number;
       splits: { method: CollectSplitMethod; amount: number; payment_id: string }[];
       due_amount?: number;
       due_ids?: string[];
       collected_by: string;
       paid_at: string;
+      table?: CollectTableResult;
     }>('POST', '/api/crew/payments/collect-session', {
       session_id:      sessionId,
       order_ids:       orderIds,
@@ -1296,9 +1344,11 @@ export const crewPayments = {
       splits,
       idempotency_key: idempotencyKey,
       upi_reference:   upiReference ?? null,
+      card_reference:  cardReference ?? null,
       customer_phone: dueOptions?.customerPhone ?? null,
       customer_name:  dueOptions?.customerName ?? null,
       due_date:       dueOptions?.dueDate ?? null,
+      ...(freeTable ? { free_table: true } : {}),
     }, true),
 
   // Powers the cash-collection screen: pending requests + today's history.

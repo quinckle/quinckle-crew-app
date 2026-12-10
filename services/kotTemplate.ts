@@ -37,6 +37,11 @@ export interface KotOrder {
   pickupToken?: string;
   /** Who placed it (backend `orderedBy`). Prints the "By:" line; omitted when unknown. */
   orderedBy?: KotOrderedBy | null;
+  /**
+   * Set when the ticket prints well after the order was placed (the printer
+   * device was without internet, asleep or off): minutes late. Never on a reprint.
+   */
+  lateMinutes?: number | null;
   /** Present on a reprint: when it was asked for (ms or ISO) and by whom. */
   reprint?: { at?: number | string | null; by?: string | null } | null;
 }
@@ -146,6 +151,15 @@ export function buildKotText(order: KotOrder, paper: PaperProfile | number = 58)
       const when = formatTime(Number.isNaN(at.getTime()) ? new Date().toISOString() : at.toISOString());
       const by = order.reprint.by?.trim();
       for (const ln of wrapText(`Reprinted ${when}${by ? ` by ${by}` : ''}`, W)) lines.push(`[C]${ln}`);
+    }
+    lines.push(`[L]${d}`);
+  }
+
+  // ── Band: LATE — the kitchen must know this guest has been waiting ────────
+  if (!order.reprint && order.lateMinutes && order.lateMinutes > 0) {
+    lines.push(`[C]<b><font size="tall">LATE · ${order.lateMinutes} MIN</font></b>`);
+    for (const ln of wrapText(`Placed ${formatTime(order.createdAt)}, printed ${formatTime(new Date().toISOString())}`, W)) {
+      lines.push(`[C]${ln}`);
     }
     lines.push(`[L]${d}`);
   }

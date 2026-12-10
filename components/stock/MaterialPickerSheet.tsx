@@ -7,13 +7,14 @@
  */
 
 import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet } from '../ui/BottomSheet';
 import { QuinckleColors as C, Spacing } from '../../constants/Colors';
 import { fmtQty } from '../../constants/stock';
 import type { CrewMaterial } from '../../services/api';
 import { sheetStyles } from './pieces';
+import { SheetTextInput } from '../ui/SheetTextInput';
 
 export function MaterialPickerSheet({ visible, materials, exclude, onClose, onPick }: {
   visible: boolean;
@@ -34,7 +35,7 @@ export function MaterialPickerSheet({ visible, materials, exclude, onClose, onPi
 
   return (
     <BottomSheet visible={visible} onClose={onClose} title="Add material" maxHeightRatio={0.8}>
-      <TextInput
+      <SheetTextInput
         style={sheetStyles.input} value={search} onChangeText={setSearch}
         placeholder="Search materials" placeholderTextColor={C.textMuted} autoFocus
       />

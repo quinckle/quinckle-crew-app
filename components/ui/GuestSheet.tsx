@@ -26,6 +26,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QuinckleColors, Radius, Spacing, Typography } from '../../constants/Colors';
 import { BottomSheet } from './BottomSheet';
 import { RightDrawer } from './CartReviewSheet';
+import { SheetTextInput } from './SheetTextInput';
 
 export interface GuestSheetProps {
   visible: boolean;
@@ -84,7 +85,7 @@ function GuestForm({
       <View style={styles.inputWrap}>
         <View style={styles.code}><Text style={styles.codeText}>+91</Text></View>
         <View style={styles.divider} />
-        <TextInput
+        <SheetTextInput
           style={styles.input}
           value={phone}
           onChangeText={onPhoneChange}

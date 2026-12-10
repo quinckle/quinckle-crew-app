@@ -636,7 +636,7 @@ async function printRaw(
 export async function printKot(
   order: KotOrder,
   isAddOn = false,
-  opts: { force?: boolean; dedupeKey?: string; printerId?: string } = {},
+  opts: { force?: boolean; dedupeKey?: string; printerId?: string; markLate?: boolean } = {},
 ): Promise<'printed' | 'failed' | 'skipped'> {
   const targets = opts.printerId
     ? [findPrinter(opts.printerId)].filter(Boolean) as LocalPrinter[]
@@ -651,11 +651,23 @@ export async function printKot(
   return 'skipped';
 }
 
+/** A first print this long after the order was placed gets the LATE band. */
+const LATE_AFTER_MIN = 3;
+
+/** Minutes since the order was placed, if that makes this ticket late; else null. */
+export function lateMinutes(order: Pick<KotOrder, 'createdAt' | 'reprint'>, now = Date.now()): number | null {
+  if (order.reprint) return null;
+  const placed = Date.parse(order.createdAt);
+  if (Number.isNaN(placed)) return null;
+  const mins = Math.floor((now - placed) / 60000);
+  return mins >= LATE_AFTER_MIN ? mins : null;
+}
+
 async function printKotOn(
   printer: LocalPrinter,
   order: KotOrder,
   isAddOn: boolean,
-  opts: { force?: boolean; dedupeKey?: string },
+  opts: { force?: boolean; dedupeKey?: string; markLate?: boolean },
 ): Promise<'printed' | 'failed' | 'skipped'> {
   // `dedupeKey` lets reprints share ONE key across their two delivery paths
   // (live Ably push + durable pull-queue fallback) so the same reprint request
@@ -683,7 +695,9 @@ async function printKotOn(
     _inFlight.add(key);
   }
 
-  const orderWithFlag = { ...order, isAddOn };
+  // Only catch-up prints (the pull-queue drain, retry on launch) can be late;
+  // a ticket someone prints by hand later is not the kitchen's surprise.
+  const orderWithFlag = { ...order, isAddOn, lateMinutes: opts.markLate && !opts.force ? lateMinutes(order) : null };
   // Rendered at THIS printer's width — the kitchen's 80mm and the bar's 58mm
   // are different tickets, not the same bytes sent twice.
   const text = buildKotText(orderWithFlag, profileOf(printer));
@@ -994,7 +1008,7 @@ export async function retryUnprintedOnLaunch(
   try {
     const orders = await fetchUnprinted();
     for (const order of orders) {
-      await printKot(order, order.isAddOn);
+      await printKot(order, order.isAddOn, { markLate: true });
     }
   } catch { /* non-fatal */ }
 }

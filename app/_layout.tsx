@@ -1,3 +1,4 @@
+import { ConnectivityFrame } from '@/components/ui/NoInternetBar';
 import { AuthProvider } from '@/context/AuthContext';
 import { Stack, usePathname, type ErrorBoundaryProps } from 'expo-router';
 import * as Notifications from 'expo-notifications';
@@ -15,6 +16,7 @@ import { alertsMuted } from '@/stores/offShift';
 import { installCrashReporting, setCrashRoute } from '@/services/crashReport';
 import CrashScreen from '@/components/ui/CrashScreen';
 import { AutoLockArea } from '@/components/device/AutoLock';
+import { KeyboardRoot } from '@/components/ui/keyboard';
 
 // A screen that throws while rendering shows this instead of unmounting the
 // whole app onto a black background. See components/ui/CrashScreen.tsx.
@@ -84,9 +86,11 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: QuinckleColors.background }}>
+      <KeyboardRoot>
       <AuthProvider>
         <StatusBar style="light" />
         <AutoLockArea>
+        <ConnectivityFrame>
         <Stack
           screenOptions={{
             headerShown: false,
@@ -102,10 +106,12 @@ export default function RootLayout() {
             },
           }}
         />
+        </ConnectivityFrame>
         </AutoLockArea>
         {/* "Updating Quinckle Crew" while a pushed update installs, instead of a blank reload. */}
         <OtaUpdateOverlay />
       </AuthProvider>
+      </KeyboardRoot>
     </GestureHandlerRootView>
   );
 }

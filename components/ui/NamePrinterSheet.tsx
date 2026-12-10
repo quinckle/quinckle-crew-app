@@ -12,9 +12,10 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { BottomSheet } from './BottomSheet';
 import { QuinckleColors, Radius, Spacing, Typography } from '../../constants/Colors';
+import { SheetTextInput } from './SheetTextInput';
 
 /** One tap for the names almost every venue uses. */
 const SUGGESTIONS = ['Counter', 'Kitchen', 'Bar', 'Billing'];
@@ -57,7 +58,7 @@ export function NamePrinterSheet({
           Say where it is — this is what everyone sees when they print.
         </Text>
 
-        <TextInput
+        <SheetTextInput
           style={[styles.input, clash && styles.inputError]}
           value={name}
           onChangeText={setName}

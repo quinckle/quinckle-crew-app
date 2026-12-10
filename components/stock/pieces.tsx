@@ -4,13 +4,14 @@
  */
 
 import React, { useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { QuinckleColors as C, Radius, Spacing } from '../../constants/Colors';
 import {
   UNIT_LABEL, UNIT_NAME, UNIT_FACTOR, BASE_OF_ENTRY, REASONS,
   type StockEntryUnit, type WastageReason,
 } from '../../constants/stock';
+import { SheetTextInput } from '../ui/SheetTextInput';
 
 export function LevelBadge({ isOut, isLow }: { isOut: boolean; isLow: boolean }) {
   if (!isOut && !isLow) return null;
@@ -48,7 +49,7 @@ export function QtyRow({ value, onChange, unit, onUnit, units, placeholder, auto
   return (
     <View>
       <View style={s.qtyRow}>
-        <TextInput
+        <SheetTextInput
           style={s.qtyInput} value={value} onChangeText={onChange} keyboardType="decimal-pad"
           placeholder={placeholder ?? '0'} placeholderTextColor={C.textMuted} autoFocus={autoFocus}
         />
