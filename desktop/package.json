@@ -2,7 +2,7 @@
   "name": "quinckle-crew-desktop",
   "version": "1.0.0",
   "private": true,
-  "description": "Desktop shell for the Quinckle crew app — serves the Metro web build and owns thermal printing.",
+  "description": "Desktop shell for the Quinckle crew app \u2014 serves the Metro web build and owns thermal printing.",
   "main": "main.js",
   "scripts": {
     "export": "node export.js",
@@ -11,7 +11,7 @@
     "live": "QUINCKLE_DEV_URL=http://localhost:8092 electron .",
     "dev": "npm run export && npm start",
     "dev:dev": "npm run export:dev && npm start",
-    "test": "node --test print/"
+    "test": "node --test print/ && ELECTRON_RUN_AS_NODE=1 electron --test station/station.test.js"
   },
   "devDependencies": {
     "electron": "^44.0.0"

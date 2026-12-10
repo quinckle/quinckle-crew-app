@@ -16,6 +16,7 @@ const fs = require('fs/promises');
 const fsSync = require('fs');
 const printService = require('./print/service');
 const httpService = require('./http');
+const { createStation } = require('./station');
 
 const SCHEME = 'app';
 const WEB_DIST = process.env.QUINCKLE_WEB_DIST || path.join(__dirname, 'web-build');
@@ -58,6 +59,8 @@ if (!app.requestSingleInstanceLock()) {
 
 let mainWindow = null;
 let keepAwakeId = null;
+/** Main station role (STATION.md): idle unless the cloud says this PC is the station. */
+let station = null;
 
 async function serve(request) {
   const url = new URL(request.url);
@@ -139,12 +142,22 @@ app.whenReady().then(() => {
   protocol.handle(SCHEME, serve);
   httpService.register(ipcMain);
   printService.register(ipcMain);
+  station = createStation({ dataDir: app.getPath('userData'), allowedHosts: httpService.ALLOWED_HOSTS });
+  const wrap = (fn) => async (_e, arg) => {
+    try { return { ok: true, value: await fn(arg) }; } catch (err) { return { ok: false, error: err?.message || String(err) }; }
+  };
+  ipcMain.handle('station:configure', wrap((cfg) => station.configure(cfg || {})));
+  ipcMain.handle('station:nudge', wrap((kind) => station.nudge(String(kind || 'sessions'))));
+  ipcMain.handle('station:status', wrap(() => station.status()));
+  station.start();
   createWindow();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
+
+app.on('will-quit', () => { station?.stop(); });
 
 app.on('window-all-closed', () => {
   if (keepAwakeId !== null && powerSaveBlocker.isStarted(keepAwakeId)) {

@@ -31,6 +31,13 @@ contextBridge.exposeInMainWorld('quinckle', {
     request: (req) => call('http:request', req),
   },
 
+  /** Main station role (desktop/STATION.md). */
+  station: {
+    configure: (cfg) => call('station:configure', cfg),
+    nudge: (kind) => call('station:nudge', kind),
+    status: () => call('station:status'),
+  },
+
   printer: {
     print: (job) => call('printer:print', job),
     listUsb: () => call('printer:listUsb'),

@@ -11,6 +11,7 @@ import { hasAnyCapability, hasCapability, type Capability } from '../constants/c
 import { setRealtimeAuth, disconnectRealtime } from '../services/realtime';
 import { heartbeatCrewPushToken, registerCrewPushNotifications } from '../services/pushNotifications';
 import { setSinkContext, stopPrintSink } from '../services/printSink';
+import { syncStationHost } from '../services/stationHost';
 
 type Role = 'staff' | 'cook' | null;
 
@@ -331,6 +332,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       return next;
     });
   };
+
+  // Crew desktop: tell the Electron shell who this PC is, so it can act as the
+  // venue's main station when the owner has chosen it (desktop/STATION.md).
+  useEffect(() => {
+    syncStationHost(deviceToken, venue?.id ?? null);
+  }, [deviceToken, venue?.id]);
 
   // Device sign-in, live: removed / signed out / settings changed arrive as
   // pushes on this device's own channel (no polling). On reconnect we check
