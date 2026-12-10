@@ -7,11 +7,22 @@
  *   GET /v1/snapshot     the mirrored menu, tables, taxes, methods…
  *   GET /v1/open-sessions
  *
- * Every /v1 call needs `X-Station-Pass` signed for this venue. Billing routes
- * (sessions, orders, payments) come in the next step.
+ * Billing (only while this PC has no internet — online, devices use the cloud):
+ *   GET    /v1/tables
+ *   POST   /v1/sessions                        { table_id }
+ *   GET    /v1/sessions/:id/bill
+ *   POST   /v1/sessions/:id/finalize-invoice
+ *   DELETE /v1/sessions/:id
+ *   POST   /v1/orders                          { session_id, items }
+ *   POST   /v1/payments/collect-session        { session_id, splits, idempotency_key }
+ *
+ * Every /v1 call needs `X-Station-Pass` signed for this venue.
  */
 const http = require('node:http');
 const { verifyPass } = require('./pass');
+const { BillingError } = require('./billing');
+
+const MAX_BODY = 256 * 1024;
 
 const PORT = Number(process.env.QUINCKLE_STATION_PORT) || 7420;
 
@@ -23,16 +34,37 @@ function send(res, status, body) {
     // The desktop renderer (app:// origin) and the web harness call this too.
     'access-control-allow-origin': '*',
     'access-control-allow-headers': 'content-type, x-station-pass',
-    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
   });
   res.end(json);
 }
 
 /**
- * @param {{ identity(): any, store: any, status(): any }} ctx
+ * Read a JSON body (small; billing bodies are a few KB).
+ */
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > MAX_BODY) { reject(new BillingError('BODY_TOO_LARGE', 413)); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (!chunks.length) return resolve({});
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+      catch { reject(new BillingError('BAD_JSON')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+/**
+ * @param {{ identity(): any, store: any, status(): any, billing: any }} ctx
  */
 function createServer(ctx) {
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     if (req.method === 'OPTIONS') return send(res, 204, {});
     const url = new URL(req.url, 'http://station');
     const id = ctx.identity();
@@ -65,7 +97,33 @@ function createServer(ctx) {
       return open ? send(res, 200, { ok: true, takenAt: open.updatedAt, data: open.value })
         : send(res, 503, { ok: false, error: 'NO_OPEN_SESSIONS' });
     }
-    return send(res, 404, { ok: false, error: 'NOT_FOUND' });
+    // ── billing ──
+    const { billing } = ctx;
+    const staff = { id: pass.sid, name: pass.name ?? null, role: pass.role ?? null };
+    const route = `${req.method} ${url.pathname.replace(/\/v1\/sessions\/[^/]+/, '/v1/sessions/:id')}`;
+    const sid = url.pathname.match(/^\/v1\/sessions\/([^/]+)/)?.[1];
+    const handlers = {
+      'GET /v1/tables': () => ({ tables: billing.tables() }),
+      'POST /v1/sessions': (b) => billing.openSession({ tableId: b.table_id, staff }),
+      'GET /v1/sessions/:id/bill': () => billing.bill(sid),
+      'POST /v1/sessions/:id/finalize-invoice': () => billing.finalizeInvoice({ sessionId: sid, staff }),
+      'DELETE /v1/sessions/:id': () => billing.closeSession({ sessionId: sid, staff }),
+      'POST /v1/orders': (b) => billing.placeOrder({ sessionId: b.session_id, items: b.items, staff }),
+      'POST /v1/payments/collect-session': (b) => billing.collect({
+        sessionId: b.session_id, splits: b.splits, idempotencyKey: b.idempotency_key, staff,
+      }),
+    };
+    const handler = handlers[route];
+    if (!handler) return send(res, 404, { ok: false, error: 'NOT_FOUND' });
+    // Takeover only: while this PC reaches the cloud, the cloud is the till.
+    if (ctx.status().cloudOnline !== false) return send(res, 409, { ok: false, error: 'USE_CLOUD' });
+    try {
+      const body = req.method === 'POST' ? await readBody(req) : {};
+      return send(res, 200, handler(body));
+    } catch (err) {
+      if (err instanceof BillingError) return send(res, err.status, { ok: false, success: false, error: err.code });
+      return send(res, 500, { ok: false, success: false, error: 'STATION_ERROR' });
+    }
   });
   return server;
 }

@@ -12,6 +12,7 @@
 const os = require('node:os');
 const { openStore } = require('./store');
 const { createServer, PORT } = require('./server');
+const { createBilling } = require('./billing');
 
 const TICK_MS = 15_000;
 const SNAPSHOT_EVERY_MS = 10 * 60_000;
@@ -27,6 +28,7 @@ function lanAddress() {
 
 function createStation({ dataDir, allowedHosts, log = console }) {
   const store = openStore(dataDir);
+  const billing = createBilling(store);
   let server = null;
   let timer = null;
   let ticking = false;
@@ -80,7 +82,7 @@ function createStation({ dataDir, allowedHosts, log = console }) {
 
   function ensureServer() {
     if (server || !identity()) return;
-    server = createServer({ identity, store, status });
+    server = createServer({ identity, store, status, billing });
     server.on('error', (err) => {
       log.error('[station] server error', err.message);
       server = null;

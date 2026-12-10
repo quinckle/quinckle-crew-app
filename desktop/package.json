@@ -11,7 +11,7 @@
     "live": "QUINCKLE_DEV_URL=http://localhost:8092 electron .",
     "dev": "npm run export && npm start",
     "dev:dev": "npm run export:dev && npm start",
-    "test": "node --test print/ && ELECTRON_RUN_AS_NODE=1 electron --test station/station.test.js station/pricing.test.js"
+    "test": "node --test print/ && ELECTRON_RUN_AS_NODE=1 electron --test station/station.test.js station/pricing.test.js station/billing.test.js"
   },
   "devDependencies": {
     "electron": "^44.0.0"

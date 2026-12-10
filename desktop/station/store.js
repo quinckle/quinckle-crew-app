@@ -63,6 +63,18 @@ function openStore(dir) {
     outboxSize() {
       return countOutbox.get().n;
     },
+    /** Run `fn` as one transaction: every write in it lands, or none does. */
+    tx(fn) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const out = fn();
+        db.exec('COMMIT');
+        return out;
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    },
     close() {
       db.close();
     },
