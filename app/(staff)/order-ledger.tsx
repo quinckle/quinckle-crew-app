@@ -95,7 +95,7 @@ function normalizeMethod(raw: unknown): string | null {
 const METHOD_META: Record<string, { label: string; color: string; bg: string }> = {
   CASH:            { label: 'Cash',       color: QuinckleColors.warning, bg: 'rgba(245,158,11,0.12)' },
   UPI_DIRECT:      { label: 'UPI Direct', color: '#A855F7',              bg: 'rgba(168,85,247,0.12)' },
-  CARD:            { label: 'Card',       color: QuinckleColors.textPrimary, bg: QuinckleColors.surfaceMutedHover },
+  CARD:            { label: 'Card',       color: '#14B8A6',              bg: 'rgba(20,184,166,0.12)' },
   PAYMENT_GATEWAY: { label: 'Gateway',    color: QuinckleColors.info,    bg: 'rgba(59,130,246,0.12)' },
 };
 
@@ -704,7 +704,7 @@ export default function OrderLedger() {
               {([
                 { label: 'Cash', amount: summary.paymentBreakdown.cash, color: QuinckleColors.warning },
                 { label: 'UPI Direct', amount: summary.paymentBreakdown.upiDirect, color: '#A855F7' },
-                { label: 'Card', amount: summary.paymentBreakdown.card ?? 0, color: QuinckleColors.textPrimary },
+                { label: 'Card', amount: summary.paymentBreakdown.card ?? 0, color: '#14B8A6' },
                 { label: 'Gateway', amount: summary.paymentBreakdown.gateway, color: QuinckleColors.info },
               ].filter((r) => r.label !== 'Card' || r.amount > 0)).map((r) => {
                 const pct = summary.totalRevenue > 0 ? Math.round((r.amount / summary.totalRevenue) * 100) : 0;

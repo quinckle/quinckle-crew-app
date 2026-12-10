@@ -916,7 +916,7 @@ export default function PaymentCollectScreen() {
                 onPress: openUpiSheet,
               })}
               {!intentId && optionRow({
-                key: 'card', icon: 'card-outline', tint: QuinckleColors.textPrimary, title: 'Card',
+                key: 'card', icon: 'card-outline', tint: '#14B8A6', title: 'Card',
                 sub: 'On the venue\'s card machine',
                 busy: isVerifyingDue,
                 selected: step === 'confirm' && pending?.tone === 'card',
