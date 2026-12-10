@@ -469,7 +469,7 @@ export interface SessionBill {
   breakdown?: BillBreakdown;
   // 'due' = fully on khata (pay later); 'waived' = written off. due_amount
   // carries the khata portion when a split left part of the bill on credit.
-  payment_method?: 'cash' | 'upi_direct' | 'mixed' | 'due' | 'waived';
+  payment_method?: 'cash' | 'upi_direct' | 'card' | 'mixed' | 'due' | 'waived';
   due_amount?: number;
   splits?: Array<{ method: 'CASH' | 'UPI_DIRECT'; amount: number }>;
   /** Sessions merged INTO this one — shown beside the ref so staff/kitchen see
@@ -1220,7 +1220,7 @@ export interface PendingPaymentIntent {
 
 // DUE = khata: that portion is NOT collected — the backend opens a Due against
 // the customer's phone (required) for later settlement on the Dues screen.
-export type CollectSplitMethod = 'CASH' | 'UPI_DIRECT' | 'DUE';
+export type CollectSplitMethod = 'CASH' | 'UPI_DIRECT' | 'CARD' | 'DUE';
 export interface CollectDueOptions {
   customerPhone: string;
   customerName?: string | null;
@@ -1240,13 +1240,15 @@ export const crewPayments = {
     idempotencyKey: string,
     upiReference?: string | null,
     dueOptions?: CollectDueOptions | null,
+    /** Card slip: last 4 digits or approval code (optional). */
+    cardReference?: string | null,
   ) =>
     request<{
       success: true;
       order_id: string;
       session_id: string;
       status: 'paid';
-      payment_method: 'cash' | 'upi_direct' | 'mixed' | 'due';
+      payment_method: 'cash' | 'upi_direct' | 'card' | 'mixed' | 'due';
       total: number;
       splits: { method: CollectSplitMethod; amount: number; payment_id: string }[];
       due_amount?: number;
@@ -1259,6 +1261,7 @@ export const crewPayments = {
       splits,
       idempotency_key: idempotencyKey,
       upi_reference: upiReference ?? null,
+      card_reference: cardReference ?? null,
       customer_phone: dueOptions?.customerPhone ?? null,
       customer_name:  dueOptions?.customerName ?? null,
       due_date:       dueOptions?.dueDate ?? null,
@@ -1275,13 +1278,15 @@ export const crewPayments = {
     idempotencyKey: string,
     upiReference?: string | null,
     dueOptions?: CollectDueOptions | null,
+    /** Card slip: last 4 digits or approval code (optional). */
+    cardReference?: string | null,
   ) =>
     request<{
       success: true;
       session_id: string;
       order_ids: string[];
       status: 'paid';
-      payment_method: 'cash' | 'upi_direct' | 'mixed' | 'due';
+      payment_method: 'cash' | 'upi_direct' | 'card' | 'mixed' | 'due';
       total: number;
       splits: { method: CollectSplitMethod; amount: number; payment_id: string }[];
       due_amount?: number;
@@ -1295,6 +1300,7 @@ export const crewPayments = {
       splits,
       idempotency_key: idempotencyKey,
       upi_reference:   upiReference ?? null,
+      card_reference:  cardReference ?? null,
       customer_phone: dueOptions?.customerPhone ?? null,
       customer_name:  dueOptions?.customerName ?? null,
       due_date:       dueOptions?.dueDate ?? null,

@@ -64,7 +64,7 @@ type PendingPayment = {
   /** Reads after "Confirm" — e.g. "₹1,200 received in cash?" */
   question: string;
   /** Styles the confirm button to match the method being confirmed. */
-  tone: 'cash' | 'upi' | 'split' | 'khata';
+  tone: 'cash' | 'upi' | 'card' | 'split' | 'khata';
 };
 type SuccessInfo = {
   tableNumber: number;
@@ -310,7 +310,12 @@ export default function PaymentCollectScreen() {
   // ── Khata (due) mode state ────────────────────────────────────────────────
   // "Received now" is optional — 0 means the whole bill goes on the khata.
   const [khataPaidInput, setKhataPaidInput]   = useState('');
-  const [khataPaidMethod, setKhataPaidMethod] = useState<'CASH' | 'UPI_DIRECT'>('CASH');
+  const [khataPaidMethod, setKhataPaidMethod] = useState<'CASH' | 'UPI_DIRECT' | 'CARD'>('CASH');
+  // Split mode: cash plus the rest by UPI or by card.
+  const [splitOther, setSplitOther] = useState<'UPI_DIRECT' | 'CARD'>('UPI_DIRECT');
+  // Card slip reference (last 4 digits or approval code) — optional, asked on
+  // the confirm step whenever a card portion is being confirmed.
+  const [cardRef, setCardRef] = useState('');
   const [khataPhone, setKhataPhone]           = useState('');
   const [khataName, setKhataName]             = useState('');
 
@@ -409,7 +414,8 @@ export default function PaymentCollectScreen() {
   const remaining  = resolvedTotal - cashNum;
   const splitValid = mode === 'split' && cashNum > 0 && upiNum > 0 && Math.abs(cashNum + upiNum - resolvedTotal) <= 1;
 
-  const qrAmount = mode === 'normal' ? resolvedTotal : upiNum;
+  // The split's non-cash part goes on the QR only when it is UPI.
+  const qrAmount = mode === 'normal' ? resolvedTotal : splitOther === 'UPI_DIRECT' ? upiNum : 0;
   const upiUri   = useMemo(() => {
     if (!partnerUpi.vpa || qrAmount <= 0) return '';
     return buildUpiUri(partnerUpi.vpa, partnerUpi.merchantName ?? 'Merchant', qrAmount);
@@ -432,6 +438,7 @@ export default function PaymentCollectScreen() {
       Alert.alert('WhatsApp number', 'Enter the guest\'s 10-digit mobile number, or turn off the e-bill.');
       return;
     }
+    const cardReference = splits.some(sp => sp.method === 'CARD') ? (cardRef.trim() || null) : null;
     setLoading(true);
     try {
       if (intentId) {
@@ -443,9 +450,9 @@ export default function PaymentCollectScreen() {
         await crewPayments.confirmPaymentIntent(intentId);
       } else if (isSessionCollect) {
         // Whole-table: settle every pending order the card was showing.
-        await crewPayments.collectSessionPayment(sessionId, effectiveOrderIds, staffId, splits, buildSessionIdempotencyKey(splits), null, dueOptions ?? null);
+        await crewPayments.collectSessionPayment(sessionId, effectiveOrderIds, staffId, splits, buildSessionIdempotencyKey(splits), null, dueOptions ?? null, cardReference);
       } else {
-        await crewPayments.collectPayment(orderId, staffId, splits, buildCollectIdempotencyKey(splits), null, dueOptions ?? null);
+        await crewPayments.collectPayment(orderId, staffId, splits, buildCollectIdempotencyKey(splits), null, dueOptions ?? null, cardReference);
       }
       // Auto-free: only once the server says nothing is left on the session —
       // a single-order collect, or a round that landed mid-collect, leaves
@@ -550,6 +557,7 @@ export default function PaymentCollectScreen() {
   /** Stage a payment for confirmation. Nothing is sent until `confirmPending`. */
   const stage = (p: PendingPayment) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setCardRef('');
     setPending(p);
     setStep('confirm');
   };
@@ -566,18 +574,23 @@ export default function PaymentCollectScreen() {
     question: `${rupees(resolvedTotal)} received in cash?`,
     tone: 'cash',
   });
+  const handleCardTap     = () => stage({
+    splits: [{ method: 'CARD', amount: resolvedTotal }],
+    question: `${rupees(resolvedTotal)} received by card?`,
+    tone: 'card',
+  });
   const handleSplitPaid   = () => {
     if (!splitValid) return;
     stage({
-      splits: [{ method: 'CASH', amount: cashNum }, { method: 'UPI_DIRECT', amount: upiNum }],
-      question: `${rupees(cashNum)} in cash and ${rupees(upiNum)} via UPI received?`,
+      splits: [{ method: 'CASH', amount: cashNum }, { method: splitOther, amount: upiNum }],
+      question: `${rupees(cashNum)} in cash and ${rupees(upiNum)} ${splitOther === 'CARD' ? 'by card' : 'via UPI'} received?`,
       tone: 'split',
     });
   };
   const enterSplitMode    = () => {
     if (intentId) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setMode('split'); setStep('choose'); setPending(null); setCashInput('');
+    setMode('split'); setStep('choose'); setPending(null); setCashInput(''); setSplitOther('UPI_DIRECT');
   };
   const exitSplitMode     = () => { setMode('normal'); setStep('choose'); setPending(null); setCashInput(''); setKhataPaidInput(''); Keyboard.dismiss(); };
 
@@ -660,6 +673,21 @@ export default function PaymentCollectScreen() {
   const confirmBar = (p: PendingPayment) => (
     <View style={s.confirmWrap}>
       <Text style={s.confirmMsg}>{p.question}</Text>
+      {p.splits.some(sp => sp.method === 'CARD') && (
+        <View style={[s.splitField, { marginBottom: Spacing.md }]}>
+          <Ionicons name="card-outline" size={16} color={QuinckleColors.textTertiary} />
+          <TextInput
+            value={cardRef}
+            onChangeText={v => setCardRef(v.replace(/[^0-9A-Za-z]/g, '').slice(0, 12))}
+            placeholder="Card slip: last 4 digits or approval code (optional)"
+            placeholderTextColor={QuinckleColors.textTertiary}
+            style={s.splitInput}
+            autoCapitalize="characters"
+            editable={!loading}
+            accessibilityLabel="Card slip reference"
+          />
+        </View>
+      )}
       <View style={s.btnRow}>
         <TouchableOpacity style={s.btnGhost} onPress={cancelPending} disabled={loading} activeOpacity={0.7}>
           <Text style={s.btnGhostLabel}>Cancel</Text>
@@ -884,8 +912,16 @@ export default function PaymentCollectScreen() {
                 onPress: openUpiSheet,
               })}
               {!intentId && optionRow({
+                key: 'card', icon: 'card-outline', tint: QuinckleColors.textPrimary, title: 'Card',
+                sub: 'On the venue\'s card machine',
+                busy: isVerifyingDue,
+                selected: step === 'confirm' && pending?.tone === 'card',
+                disabled: loading || !paymentReady,
+                onPress: handleCardTap,
+              })}
+              {!intentId && optionRow({
                 key: 'split', icon: 'git-compare-outline', tint: QuinckleColors.textSecondary, title: 'Split',
-                sub: 'Part cash, part UPI',
+                sub: 'Part cash, part UPI or card',
                 onPress: enterSplitMode,
               })}
               {!intentId && optionRow({
@@ -905,7 +941,25 @@ export default function PaymentCollectScreen() {
         {step === 'choose' && mode === 'split' && (
           <View style={s.splitSection}>
             <Text style={s.splitTitle}>Split payment</Text>
-            <Text style={s.splitSub}>Enter the cash amount — UPI is calculated automatically.</Text>
+            <Text style={s.splitSub}>Enter the cash amount — the rest is calculated automatically.</Text>
+
+            {/* The rest: UPI or card */}
+            <View style={{ flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.md }}>
+              {(['UPI_DIRECT', 'CARD'] as const).map(m => (
+                <TouchableOpacity
+                  key={m}
+                  onPress={() => { void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setSplitOther(m); }}
+                  style={[s.khataMethodChip, splitOther === m && s.khataMethodChipActive]}
+                  activeOpacity={0.8}
+                  disabled={m === 'UPI_DIRECT' && !partnerUpi.vpa}
+                  accessibilityLabel={m === 'CARD' ? 'Rest by card' : 'Rest by UPI'}
+                >
+                  <Text style={[s.khataMethodChipText, splitOther === m && s.khataMethodChipTextActive]}>
+                    {m === 'CARD' ? 'Rest by card' : 'Rest by UPI'}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
 
             <View style={s.splitRow}>
               {/* Cash input */}
@@ -925,9 +979,9 @@ export default function PaymentCollectScreen() {
                 </View>
               </View>
 
-              {/* UPI calculated */}
+              {/* UPI / card calculated */}
               <View style={s.splitCol}>
-                <Text style={s.splitColLabel}>UPI</Text>
+                <Text style={s.splitColLabel}>{splitOther === 'CARD' ? 'Card' : 'UPI'}</Text>
                 <View style={s.splitField}>
                   <Text style={s.splitCurrency}>₹</Text>
                   <Text style={[s.splitReadonly, { color: cashInput.length === 0 ? QuinckleColors.textTertiary : QuinckleColors.textPrimary }]}>
@@ -942,7 +996,7 @@ export default function PaymentCollectScreen() {
             )}
 
             {/* Split QR */}
-            {upiNum > 0 && !isLoadingUpi && partnerUpi.vpa && upiUri && (
+            {splitOther === 'UPI_DIRECT' && upiNum > 0 && !isLoadingUpi && partnerUpi.vpa && upiUri && (
               <View style={s.qrBlock}>
                 <Text style={s.qrHint}>UPI — ₹{upiNum.toLocaleString('en-IN')}</Text>
                 <View style={s.qrFrame}>
@@ -951,7 +1005,7 @@ export default function PaymentCollectScreen() {
                 <Text style={s.qrVpa}>{partnerUpi.vpa}</Text>
               </View>
             )}
-            {upiNum > 0 && isLoadingUpi && <QrSkeleton size={180} />}
+            {splitOther === 'UPI_DIRECT' && upiNum > 0 && isLoadingUpi && <QrSkeleton size={180} />}
           </View>
         )}
 
@@ -1012,7 +1066,7 @@ export default function PaymentCollectScreen() {
                   </View>
                 </View>
                 <View style={[s.splitCol, { flexDirection: 'row', gap: Spacing.sm }]}>
-                  {(['CASH', 'UPI_DIRECT'] as const).map(m => (
+                  {(['CASH', 'UPI_DIRECT', 'CARD'] as const).map(m => (
                     <TouchableOpacity
                       key={m}
                       onPress={() => { void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setKhataPaidMethod(m); }}
@@ -1021,7 +1075,7 @@ export default function PaymentCollectScreen() {
                       disabled={m === 'UPI_DIRECT' && !partnerUpi.vpa}
                     >
                       <Text style={[s.khataMethodChipText, khataPaidMethod === m && s.khataMethodChipTextActive]}>
-                        {m === 'CASH' ? 'Cash' : 'UPI'}
+                        {m === 'CASH' ? 'Cash' : m === 'CARD' ? 'Card' : 'UPI'}
                       </Text>
                     </TouchableOpacity>
                   ))}
@@ -1034,7 +1088,7 @@ export default function PaymentCollectScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={s.khataSummaryLabel}>Goes on khata</Text>
                 <Text style={s.khataSummaryHint}>
-                  {khataPaidNum > 0 ? `₹${khataPaidNum.toLocaleString('en-IN')} received via ${khataPaidMethod === 'CASH' ? 'cash' : 'UPI'}` : 'Nothing received now'}
+                  {khataPaidNum > 0 ? `₹${khataPaidNum.toLocaleString('en-IN')} received via ${khataPaidMethod === 'CASH' ? 'cash' : khataPaidMethod === 'CARD' ? 'card' : 'UPI'}` : 'Nothing received now'}
                 </Text>
               </View>
               <Text style={[s.khataSummaryAmount, khataPaidNum >= resolvedTotal && { color: QuinckleColors.danger }]}>

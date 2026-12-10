@@ -71,10 +71,11 @@ import { PlacingOrderOverlay, type PlacingOrderJob } from '../../components/ui/P
 // Takeaway is paid at the counter, usually right as it is punched — so the
 // method is picked on the bottom bar BEFORE placing and collected in the same
 // tap. Pending = pay later (the old flow: the payment screen opens after).
-const PAYMENT_METHODS: { key: 'PENDING' | 'CASH' | 'UPI' | 'SPLIT' | 'DUE'; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+const PAYMENT_METHODS: { key: 'PENDING' | 'CASH' | 'UPI' | 'CARD' | 'SPLIT' | 'DUE'; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'PENDING', label: 'Pay later', icon: 'ellipsis-horizontal-circle-outline' },
   { key: 'CASH', label: 'Cash', icon: 'cash-outline' },
   { key: 'UPI', label: 'UPI', icon: 'qr-code-outline' },
+  { key: 'CARD', label: 'Card', icon: 'card-outline' },
   { key: 'SPLIT', label: 'Split', icon: 'git-compare-outline' },
   { key: 'DUE', label: 'Due', icon: 'time-outline' },
 ];
@@ -463,7 +464,7 @@ export default function OrderMenuScreen() {
   }, [bgTakeawayStart]);
 
   // Takeaway payment picked on the bottom bar (see PAYMENT_METHODS).
-  const [paymentMethod, setPaymentMethod] = useState<'PENDING' | 'CASH' | 'UPI' | 'SPLIT' | 'DUE'>('PENDING');
+  const [paymentMethod, setPaymentMethod] = useState<'PENDING' | 'CASH' | 'UPI' | 'CARD' | 'SPLIT' | 'DUE'>('PENDING');
   const [upiSheetOpen, setUpiSheetOpen] = useState(false);
   const [splitSheetOpen, setSplitSheetOpen] = useState(false);
   const [splitDetails, setSplitDetails] = useState<{ cash: number; upi: number } | null>(null);
@@ -1105,6 +1106,7 @@ export default function OrderMenuScreen() {
         let dueOptions: { customerPhone: string; customerName?: string | null } | null = null;
         if (paymentMethod === 'CASH') splits.push({ method: 'CASH', amount: orderTotal });
         else if (paymentMethod === 'UPI') splits.push({ method: 'UPI_DIRECT', amount: orderTotal });
+        else if (paymentMethod === 'CARD') splits.push({ method: 'CARD', amount: orderTotal });
         else if (paymentMethod === 'SPLIT' && splitDetails) {
           splits.push({ method: 'CASH', amount: splitDetails.cash });
           splits.push({ method: 'UPI_DIRECT', amount: splitDetails.upi });
@@ -1116,6 +1118,7 @@ export default function OrderMenuScreen() {
         collectedLabel = paymentMethod === 'DUE' ? 'on khata'
           : paymentMethod === 'SPLIT' ? 'split collected'
           : paymentMethod === 'UPI' ? 'UPI collected'
+          : paymentMethod === 'CARD' ? 'card collected'
           : 'cash collected';
         setPlacingJob({
           phase: 'collecting',
@@ -1124,6 +1127,7 @@ export default function OrderMenuScreen() {
           subtitle: paymentMethod === 'DUE' ? 'Adding to khata…'
             : paymentMethod === 'SPLIT' ? 'Recording split payment…'
             : paymentMethod === 'UPI' ? 'Recording UPI payment…'
+            : paymentMethod === 'CARD' ? 'Recording card payment…'
             : 'Recording cash payment…',
         });
         try {

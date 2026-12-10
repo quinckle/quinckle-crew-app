@@ -296,6 +296,7 @@ export default function OrderDetail() {
         methods.length > 1 ? 'mixed'
         : methods[0] === 'CASH' ? 'cash'
         : methods[0] === 'UPI_DIRECT' ? 'upi_direct'
+        : methods[0] === 'CARD' ? 'card'
         : methods[0] === 'PAYMENT_GATEWAY' ? 'online'
         : (session.payment?.method ?? null);
 

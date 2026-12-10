@@ -42,16 +42,17 @@ function paidLine(splits: LiquidSuccessInfo['splits']): { title: string; line: s
   const by = (m: string) => splits.find(s => s.method === m);
   const cash = by('CASH');
   const upi = by('UPI_DIRECT');
+  const card = by('CARD');
   const due = by('DUE');
-  const parts = [cash, upi, due].filter(Boolean);
+  const parts = [cash, upi, card, due].filter(Boolean);
   if (due && parts.length === 1) return { title: 'Recorded', line: 'On khata (pay later)' };
   if (parts.length > 1) {
     return {
       title: due ? 'Recorded' : 'Paid',
-      line: [cash && `${inr(cash.amount)} cash`, upi && `${inr(upi.amount)} UPI`, due && `${inr(due.amount)} khata`].filter(Boolean).join(' · '),
+      line: [cash && `${inr(cash.amount)} cash`, upi && `${inr(upi.amount)} UPI`, card && `${inr(card.amount)} card`, due && `${inr(due.amount)} khata`].filter(Boolean).join(' · '),
     };
   }
-  return { title: 'Paid', line: upi ? 'Paid by UPI' : 'Paid in cash' };
+  return { title: 'Paid', line: upi ? 'Paid by UPI' : card ? 'Paid by card' : 'Paid in cash' };
 }
 
 /** "Table T03" → "T03"; takeaway labels pass through. */

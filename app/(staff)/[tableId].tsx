@@ -2300,6 +2300,7 @@ export default function TableDetail() {
                       : billPaymentMethod === 'waived' ? 'Waived'
                       : billPaymentMethod === 'cash' ? 'Settled · Cash'
                       : billPaymentMethod === 'upi_direct' ? 'Settled · UPI'
+                      : billPaymentMethod === 'card' ? 'Settled · Card'
                       : billPaymentMethod === 'mixed' ? 'Settled · Split'
                       : 'Settled'}
                   </Text>
@@ -2350,6 +2351,7 @@ export default function TableDetail() {
                       : billPaymentMethod === 'waived' ? 'Waived'
                       : billPaymentMethod === 'cash' ? 'via Cash'
                       : billPaymentMethod === 'upi_direct' ? 'via UPI'
+                      : billPaymentMethod === 'card' ? 'via Card'
                       : billPaymentMethod === 'mixed' ? 'Split'
                       : 'Settled'
                       : 'Pending'}

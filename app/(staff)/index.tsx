@@ -536,7 +536,7 @@ export default function StaffDashboard() {
   // the table screen has.
 
   const isTakeawayPaid = (order: TakeawayOrder) =>
-    ['PAID_CASH', 'PAID_UPI_DIRECT', 'PAID_ONLINE', 'PAID_MIXED', 'WAIVED'].includes(String(order.paymentStatus ?? '').toUpperCase());
+    ['PAID_CASH', 'PAID_UPI_DIRECT', 'PAID_CARD', 'PAID_ONLINE', 'PAID_MIXED', 'WAIVED'].includes(String(order.paymentStatus ?? '').toUpperCase());
 
   const isTakeawayPendingCollection = (order: TakeawayOrder) =>
     ['PENDING_STAFF_COLLECTION', 'PENDING_CASH', 'PENDING_UPI_DIRECT', 'UNPAID'].includes(String(order.paymentStatus ?? '').toUpperCase());

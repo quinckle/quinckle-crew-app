@@ -60,6 +60,7 @@ const METHOD_FILTERS = [
   { key: 'upi_direct',      label: 'UPI Direct' },
   { key: 'payment_gateway', label: 'Gateway' },
   { key: 'cash',            label: 'Cash' },
+  { key: 'card',            label: 'Card' },
 ];
 
 const CHANNEL_FILTERS = [
