@@ -1,3 +1,4 @@
+import { ConnectivityFrame } from '@/components/ui/NoInternetBar';
 import { AuthProvider } from '@/context/AuthContext';
 import { Stack, usePathname, type ErrorBoundaryProps } from 'expo-router';
 import * as Notifications from 'expo-notifications';
@@ -89,6 +90,7 @@ export default function RootLayout() {
       <AuthProvider>
         <StatusBar style="light" />
         <AutoLockArea>
+        <ConnectivityFrame>
         <Stack
           screenOptions={{
             headerShown: false,
@@ -104,6 +106,7 @@ export default function RootLayout() {
             },
           }}
         />
+        </ConnectivityFrame>
         </AutoLockArea>
         {/* "Updating Quinckle Crew" while a pushed update installs, instead of a blank reload. */}
         <OtaUpdateOverlay />

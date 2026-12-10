@@ -2,6 +2,7 @@ import type { LoyaltyNudge } from './invoiceTemplate';
 import { notifyOrderPlaced } from './deviceSignals';
 import type { KotOrderedBy } from './kotTemplate';
 import { API_BASE_URL } from '../constants/env';
+import { reportNetworkFailure, reportNetworkOk } from '../stores/connectivity';
 import type { CancelReason } from '../constants/adjustmentReasons';
 import type { LivenessTelemetry } from './face';
 import type { Channel } from '../constants/channel';
@@ -67,11 +68,19 @@ async function request<T>(
   const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(extraHeaders ?? {}) };
   if (useAuth && _crewToken) headers['Authorization'] = `Bearer ${_crewToken}`;
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (err) {
+    // No response at all: the device may have lost internet (stores/connectivity).
+    reportNetworkFailure();
+    throw err;
+  }
+  reportNetworkOk();
 
   // Guard against non-JSON responses (e.g. Render.com cold-start splash / 502
   // HTML page). res.json() would otherwise throw a cryptic

@@ -10,6 +10,7 @@
 // Ably's free-tier 200-connection limit at ~12 connections per open screen.
 
 import { API_BASE_URL } from '../constants/env';
+import { reportRealtimeState } from '../stores/connectivity';
 
 let _crewToken: string | null = null;
 let _clientId: string | null = null;
@@ -111,6 +112,7 @@ async function getOrCreateEntry(channelName: string): Promise<PoolEntry | null> 
 				const connected = stateChange.current === 'connected';
 				connStates.set(channelName, connected);
 				connHandlers.get(channelName)?.forEach(h => h(connected));
+				reportRealtimeState(stateChange.current);
 				if (__DEV__) {
 					console.log(`[realtime] ${channelName} → ${stateChange.current}${stateChange.reason ? ` (${stateChange.reason.message})` : ''}`);
 				}
