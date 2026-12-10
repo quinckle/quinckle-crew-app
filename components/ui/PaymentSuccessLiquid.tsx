@@ -25,7 +25,8 @@ export interface LiquidSuccessInfo {
   /** "Table T03", "TK-23", … */
   locationLabel: string;
   total: number;
-  splits: { method: string; amount: number }[];
+  /** `name`: an owner-made method's name (method OTHER). */
+  splits: { method: string; amount: number; name?: string }[];
   freed?: boolean;
   freeFailed?: boolean;
   handedOver?: boolean;
@@ -43,16 +44,17 @@ function paidLine(splits: LiquidSuccessInfo['splits']): { title: string; line: s
   const cash = by('CASH');
   const upi = by('UPI_DIRECT');
   const card = by('CARD');
+  const other = by('OTHER');
   const due = by('DUE');
-  const parts = [cash, upi, card, due].filter(Boolean);
+  const parts = [cash, upi, card, other, due].filter(Boolean);
   if (due && parts.length === 1) return { title: 'Recorded', line: 'On khata (pay later)' };
   if (parts.length > 1) {
     return {
       title: due ? 'Recorded' : 'Paid',
-      line: [cash && `${inr(cash.amount)} cash`, upi && `${inr(upi.amount)} UPI`, card && `${inr(card.amount)} card`, due && `${inr(due.amount)} khata`].filter(Boolean).join(' · '),
+      line: [cash && `${inr(cash.amount)} cash`, upi && `${inr(upi.amount)} UPI`, card && `${inr(card.amount)} card`, other && `${inr(other.amount)} ${other.name ?? 'other'}`, due && `${inr(due.amount)} khata`].filter(Boolean).join(' · '),
     };
   }
-  return { title: 'Paid', line: upi ? 'Paid by UPI' : card ? 'Paid by card' : 'Paid in cash' };
+  return { title: 'Paid', line: upi ? 'Paid by UPI' : card ? 'Paid by card' : other ? `Paid by ${other.name ?? 'other method'}` : 'Paid in cash' };
 }
 
 /** "Table T03" → "T03"; takeaway labels pass through. */

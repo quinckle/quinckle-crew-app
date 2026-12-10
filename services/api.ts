@@ -469,9 +469,10 @@ export interface SessionBill {
   breakdown?: BillBreakdown;
   // 'due' = fully on khata (pay later); 'waived' = written off. due_amount
   // carries the khata portion when a split left part of the bill on credit.
-  payment_method?: 'cash' | 'upi_direct' | 'card' | 'mixed' | 'due' | 'waived';
+  payment_method?: 'cash' | 'upi_direct' | 'card' | 'other' | 'mixed' | 'due' | 'waived';
   due_amount?: number;
-  splits?: Array<{ method: 'CASH' | 'UPI_DIRECT'; amount: number }>;
+  /** OTHER splits carry the owner's method name + colour. */
+  splits?: Array<{ method: 'CASH' | 'UPI_DIRECT' | 'CARD' | 'OTHER'; amount: number; method_name?: string; method_hex?: string }>;
   /** Sessions merged INTO this one — shown beside the ref so staff/kitchen see
    *  a unified bill spans more than one original scan. Absent when none. */
   merged_from?: Array<{ session_ref: string; table_number: number | null }>;
@@ -527,10 +528,14 @@ export interface LedgerSummary {
   commissionRate: number;
   pgFeeRate: number;
   /** Revenue split by collected payment method (over all paid sessions in range). */
-  paymentBreakdown?: { cash: number; upiDirect: number; gateway: number; card?: number };
+  paymentBreakdown?: { cash: number; upiDirect: number; gateway: number; card?: number; other?: number;
+    /** The owner's own methods, one entry each. */
+    others?: { id: string; name: string; hex: string; amount: number }[] };
 }
 
 export interface LedgerSession {
+  /** Owner-made methods used on this bill (method OTHER). */
+  otherMethods?: { id: string; name: string; hex: string; amount: number }[];
   id: string;
   sessionRef?: string;
   shortId: string;
@@ -1220,7 +1225,13 @@ export interface PendingPaymentIntent {
 
 // DUE = khata: that portion is NOT collected — the backend opens a Due against
 // the customer's phone (required) for later settlement on the Dues screen.
-export type CollectSplitMethod = 'CASH' | 'UPI_DIRECT' | 'CARD' | 'DUE';
+/** OTHER = one of the owner's own methods; its split carries `method_id`. */
+export type CollectSplitMethod = 'CASH' | 'UPI_DIRECT' | 'CARD' | 'OTHER' | 'DUE';
+/** A split as sent to /collect: OTHER needs the method's id. */
+export type CollectSplit = { method: CollectSplitMethod; amount: number; method_id?: string | null };
+/** A method the owner created in Partner (Zomato Pay, Paytm…). */
+export type VenuePaymentMethod = { id: string; name: string; color: string; hex: string; enabled: boolean; sortOrder: number };
+export type CrewPaymentMethods = { card_enabled: boolean; methods: VenuePaymentMethod[] };
 export interface CollectDueOptions {
   customerPhone: string;
   customerName?: string | null;
@@ -1231,6 +1242,10 @@ export interface CollectDueOptions {
 export type CollectTableResult = { freed: boolean; remaining_orders: number | null; free_failed: boolean };
 
 export const crewPayments = {
+  /** Card on/off + the owner's own methods. Cached by stores/paymentMethods. */
+  methods: () =>
+    request<{ success: true; data: CrewPaymentMethods }>('GET', '/api/crew/payments/methods', undefined, true),
+
   // v3: Unified Collection endpoint. Supports splits, one per method:
   // [{method:'CASH', amount:200},{method:'UPI_DIRECT', amount:320}] or a khata
   // remainder [{method:'CASH', amount:300},{method:'DUE', amount:200}].
@@ -1239,7 +1254,7 @@ export const crewPayments = {
   collectPayment: (
     orderId: string,
     staffId: string,
-    splits: { method: CollectSplitMethod; amount: number }[],
+    splits: CollectSplit[],
     idempotencyKey: string,
     upiReference?: string | null,
     dueOptions?: CollectDueOptions | null,
@@ -1253,7 +1268,7 @@ export const crewPayments = {
       order_id: string;
       session_id: string;
       status: 'paid';
-      payment_method: 'cash' | 'upi_direct' | 'card' | 'mixed' | 'due';
+      payment_method: 'cash' | 'upi_direct' | 'card' | 'other' | 'mixed' | 'due';
       total: number;
       splits: { method: CollectSplitMethod; amount: number; payment_id: string }[];
       due_amount?: number;
@@ -1282,7 +1297,7 @@ export const crewPayments = {
     sessionId: string,
     orderIds: string[],
     staffId: string,
-    splits: { method: CollectSplitMethod; amount: number }[],
+    splits: CollectSplit[],
     idempotencyKey: string,
     upiReference?: string | null,
     dueOptions?: CollectDueOptions | null,
@@ -1296,7 +1311,7 @@ export const crewPayments = {
       session_id: string;
       order_ids: string[];
       status: 'paid';
-      payment_method: 'cash' | 'upi_direct' | 'card' | 'mixed' | 'due';
+      payment_method: 'cash' | 'upi_direct' | 'card' | 'other' | 'mixed' | 'due';
       total: number;
       splits: { method: CollectSplitMethod; amount: number; payment_id: string }[];
       due_amount?: number;

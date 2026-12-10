@@ -75,6 +75,7 @@ import { useResyncOnReturn } from '../../hooks/useResyncOnReturn';
 import { isOffPremise, channelLabel, locationLabel as channelLocationLabel } from '../../constants/channel';
 import { announceNewOrders, isSpokenNewOrderNotification } from '../../services/voiceAlerts';
 import { alertsMuted } from '../../stores/offShift';
+import { startPaymentMethods } from '../../stores/paymentMethods';
 import { useMyClock } from '../../stores/myClock';
 import { AttendanceSheet } from '../../components/ui/AttendanceSheet';
 
@@ -578,6 +579,9 @@ export default function StaffDashboard() {
   const [qrSheet, setQrSheet] = useState<{ grandTotal: number } | null>(null);
   const { chooseInvoicePrinters, invoicePrinterSheet } = useInvoicePrinterPicker();
   const qrRunRef = useRef<((omitAmount: boolean) => void) | null>(null);
+
+  // Warm the payment-methods cache so the collect screen draws them instantly.
+  useEffect(() => { startPaymentMethods(staffInfo?.restaurantId); }, [staffInfo?.restaurantId]);
 
   useEffect(() => {
     const restaurantId = staffInfo?.restaurantId;

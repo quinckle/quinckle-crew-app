@@ -88,6 +88,7 @@ function normalizeMethod(raw: unknown): string | null {
   if (s.includes('UPI')) return 'UPI_DIRECT';
   // Card = the venue's own machine, entered by staff — not our gateway.
   if (s.includes('CARD')) return 'CARD';
+  if (s.includes('OTHER')) return 'OTHER';
   if (s.includes('ONLINE') || s.includes('PG') || s.includes('RAZORPAY') || s.includes('GATEWAY')) return 'PAYMENT_GATEWAY';
   return null;
 }
@@ -382,8 +383,10 @@ const fmStyles = StyleSheet.create({
   },
 });
 
-function PaymentChip({ method }: { method: string }) {
-  const meta = METHOD_META[method] ?? { label: method, color: QuinckleColors.textMuted, bg: QuinckleColors.surfaceElevated };
+function PaymentChip({ method, other }: { method: string; other?: { name: string; hex: string } }) {
+  const meta = method === 'OTHER' && other
+    ? { label: other.name, color: other.hex, bg: other.hex + '1F' }
+    : METHOD_META[method] ?? { label: method === 'OTHER' ? 'Other' : method, color: QuinckleColors.textMuted, bg: QuinckleColors.surfaceElevated };
   return (
     <View style={[styles.payChip, { backgroundColor: meta.bg }]}>
       <Text style={[styles.payChipText, { color: meta.color }]}>{meta.label}</Text>
@@ -434,7 +437,7 @@ function SessionCard({ session, onPress }: { session: LedgerSession; onPress: ()
             <Text style={styles.sessionMeta}>{totalItems} item{totalItems !== 1 ? 's' : ''}</Text>
             {methods.length > 0 && (
               <View style={styles.payChips}>
-                {methods.map((m) => <PaymentChip key={m} method={m} />)}
+                {methods.map((m) => <PaymentChip key={m} method={m} other={session.otherMethods?.[0]} />)}
               </View>
             )}
             <Text style={[styles.sessionStatus, { color: st.color }]}>{st.label}</Text>
@@ -705,6 +708,7 @@ export default function OrderLedger() {
                 { label: 'Cash', amount: summary.paymentBreakdown.cash, color: QuinckleColors.warning },
                 { label: 'UPI Direct', amount: summary.paymentBreakdown.upiDirect, color: '#A855F7' },
                 { label: 'Card', amount: summary.paymentBreakdown.card ?? 0, color: '#14B8A6' },
+                ...(summary.paymentBreakdown.others ?? []).map((o) => ({ label: o.name, amount: o.amount, color: o.hex })),
                 { label: 'Gateway', amount: summary.paymentBreakdown.gateway, color: QuinckleColors.info },
               ].filter((r) => r.label !== 'Card' || r.amount > 0)).map((r) => {
                 const pct = summary.totalRevenue > 0 ? Math.round((r.amount / summary.totalRevenue) * 100) : 0;

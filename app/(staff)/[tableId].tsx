@@ -2301,6 +2301,7 @@ export default function TableDetail() {
                       : billPaymentMethod === 'cash' ? 'Settled · Cash'
                       : billPaymentMethod === 'upi_direct' ? 'Settled · UPI'
                       : billPaymentMethod === 'card' ? 'Settled · Card'
+                      : billPaymentMethod === 'other' ? `Settled · ${billSplits?.find(x => x.method === 'OTHER')?.method_name ?? 'Other'}`
                       : billPaymentMethod === 'mixed' ? 'Settled · Split'
                       : 'Settled'}
                   </Text>
@@ -2352,6 +2353,7 @@ export default function TableDetail() {
                       : billPaymentMethod === 'cash' ? 'via Cash'
                       : billPaymentMethod === 'upi_direct' ? 'via UPI'
                       : billPaymentMethod === 'card' ? 'via Card'
+                      : billPaymentMethod === 'other' ? `via ${billSplits?.find(x => x.method === 'OTHER')?.method_name ?? 'Other'}`
                       : billPaymentMethod === 'mixed' ? 'Split'
                       : 'Settled'
                       : 'Pending'}
