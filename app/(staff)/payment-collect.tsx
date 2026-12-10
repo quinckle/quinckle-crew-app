@@ -26,6 +26,7 @@ import { useAuth } from '../../context/AuthContext';
 import { crewEbill, crewOrders, crewPayments, crewSessions, restaurantApi, type EbillCredits, type BillBreakdown, type CollectDueOptions, type CollectSplitMethod, type CrewOrderPaymentContext, type SessionCollectible } from '../../services/api';
 import { BillExplainSheet, explainBreakdown, explainSessionBill, type ExplainedBill } from '../../components/ui/BillExplainSheet';
 import { BottomSheet } from '../../components/ui/BottomSheet';
+import { SwipeConfirm } from '../../components/ui/SwipeConfirm';
 import { PaymentSuccessLiquid, type EbillChipState } from '../../components/ui/PaymentSuccessLiquid';
 import { playPaymentSuccess } from '../../services/sound';
 import { getHandoverOnCollect, setHandoverOnCollect } from '../../services/takeawayHandover';
@@ -61,10 +62,18 @@ type Step = 'choose' | 'confirm';
 type PendingPayment = {
   splits: { method: CollectSplitMethod; amount: number }[];
   dueOptions?: CollectDueOptions | null;
-  /** Reads after "Confirm" — e.g. "₹1,200 received in cash?" */
+  /** The line above the swipe bar — e.g. "₹1,200 received in cash?" */
   question: string;
-  /** Styles the confirm button to match the method being confirmed. */
-  tone: 'cash' | 'upi' | 'card' | 'split' | 'khata';
+  /** Which option row is selected while it waits. */
+  tone: 'cash' | 'card';
+};
+/** One swipe bar's worth: what it records and whether it can go yet. */
+type PayBar = {
+  splits: { method: CollectSplitMethod; amount: number }[];
+  dueOptions?: CollectDueOptions | null;
+  question: string;
+  ready: boolean;
+  onCancel: () => void;
 };
 type SuccessInfo = {
   tableNumber: number;
@@ -554,7 +563,7 @@ export default function PaymentCollectScreen() {
 
   const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 
-  /** Stage a payment for confirmation. Nothing is sent until `confirmPending`. */
+  /** Stage a cash/card payment; nothing is sent until the bar is swiped. */
   const stage = (p: PendingPayment) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setCardRef('');
@@ -562,13 +571,7 @@ export default function PaymentCollectScreen() {
     setStep('confirm');
   };
   const cancelPending  = () => { setPending(null); setStep('choose'); };
-  const confirmPending = () => { if (pending) void submit(pending.splits, pending.dueOptions ?? null); };
 
-  const handleUpiPay      = () => stage({
-    splits: [{ method: 'UPI_DIRECT', amount: resolvedTotal }],
-    question: `${rupees(resolvedTotal)} received via UPI?`,
-    tone: 'upi',
-  });
   const handleCashTap     = () => stage({
     splits: [{ method: 'CASH', amount: resolvedTotal }],
     question: `${rupees(resolvedTotal)} received in cash?`,
@@ -579,18 +582,25 @@ export default function PaymentCollectScreen() {
     question: `${rupees(resolvedTotal)} received by card?`,
     tone: 'card',
   });
-  const handleSplitPaid   = () => {
-    if (!splitValid) return;
-    stage({
-      splits: [{ method: 'CASH', amount: cashNum }, { method: splitOther, amount: upiNum }],
-      question: `${rupees(cashNum)} in cash and ${rupees(upiNum)} ${splitOther === 'CARD' ? 'by card' : 'via UPI'} received?`,
-      tone: 'split',
-    });
-  };
+  // Split and khata swipe straight from their own screens — no second step.
+  const splitBar = (): PayBar => ({
+    splits: [{ method: 'CASH', amount: cashNum }, { method: splitOther, amount: upiNum }],
+    question: splitValid
+      ? `${rupees(cashNum)} in cash and ${rupees(upiNum)} ${splitOther === 'CARD' ? 'by card' : 'via UPI'} received?`
+      : 'Enter the cash part to split the bill',
+    ready: splitValid,
+    onCancel: () => exitSplitMode(),
+  });
+  const upiBar = (): PayBar => ({
+    splits: [{ method: 'UPI_DIRECT', amount: resolvedTotal }],
+    question: `${rupees(resolvedTotal)} received via UPI?`,
+    ready: true,
+    onCancel: () => closeUpiSheet(),
+  });
   const enterSplitMode    = () => {
     if (intentId) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setMode('split'); setStep('choose'); setPending(null); setCashInput(''); setSplitOther('UPI_DIRECT');
+    setMode('split'); setStep('choose'); setPending(null); setCashInput(''); setSplitOther('UPI_DIRECT'); setCardRef('');
   };
   const exitSplitMode     = () => { setMode('normal'); setStep('choose'); setPending(null); setCashInput(''); setKhataPaidInput(''); Keyboard.dismiss(); };
 
@@ -603,6 +613,7 @@ export default function PaymentCollectScreen() {
     setPending(null);
     setKhataPaidInput('');
     setKhataPaidMethod('CASH');
+    setCardRef('');
     // Prefill from the session's known customer; staff can overwrite.
     setKhataPhone((customerPhone || '').replace(/^\+91|[\s\-()]/g, '').slice(0, 10));
     setKhataName(customerName ?? '');
@@ -613,22 +624,24 @@ export default function PaymentCollectScreen() {
   const khataPhoneValid = /^[6-9]\d{9}$/.test(khataPhone);
   const khataValid = khataPhoneValid && khataDueAmount > 0 && khataPaidNum >= 0 && khataPaidNum < resolvedTotal;
 
-  const handleKhataConfirm = () => {
-    if (!khataValid || loading) return;
+  const khataBar = (): PayBar => {
     const splits: { method: CollectSplitMethod; amount: number }[] = [];
     if (khataPaidNum > 0) splits.push({ method: khataPaidMethod, amount: khataPaidNum });
     splits.push({ method: 'DUE', amount: khataDueAmount });
     // Khata is credit extended to a named person, not money in the drawer, so
     // the question names who is on the hook rather than what was received.
     const who = khataName.trim() || khataPhone;
-    stage({
+    return {
       splits,
       dueOptions: { customerPhone: khataPhone, customerName: khataName.trim() || null },
-      question: khataPaidNum > 0
-        ? `${rupees(khataPaidNum)} received now and ${rupees(khataDueAmount)} on ${who}'s khata?`
-        : `${rupees(khataDueAmount)} on ${who}'s khata?`,
-      tone: 'khata',
-    });
+      question: !khataPhoneValid ? "Enter the guest's 10-digit mobile number"
+        : !khataValid ? 'Received now must be less than the bill'
+        : khataPaidNum > 0
+          ? `${rupees(khataPaidNum)} received now and ${rupees(khataDueAmount)} on ${who}'s khata?`
+          : `${rupees(khataDueAmount)} on ${who}'s khata?`,
+      ready: khataValid,
+      onCancel: () => exitSplitMode(),
+    };
   };
 
   const splitHint =
@@ -667,47 +680,33 @@ export default function PaymentCollectScreen() {
   };
   const closeUpiSheet = () => {
     setUpiSheetOpen(false);
-    if (pending?.tone === 'upi') cancelPending();
   };
 
-  const confirmBar = (p: PendingPayment) => (
+  // The one ending for every method: what's being recorded, ✕, swipe.
+  const payBar = (b: PayBar) => (
     <View style={s.confirmWrap}>
-      <Text style={s.confirmMsg}>{p.question}</Text>
-      {p.splits.some(sp => sp.method === 'CARD') && (
-        <View style={[s.splitField, { marginBottom: Spacing.md }]}>
+      <Text style={s.confirmMsg}>{b.question}</Text>
+      {b.ready && b.splits.some(sp => sp.method === 'CARD' && sp.amount > 0) && (
+        <View style={s.cardRefField}>
           <Ionicons name="card-outline" size={16} color={QuinckleColors.textTertiary} />
           <TextInput
             value={cardRef}
             onChangeText={v => setCardRef(v.replace(/[^0-9A-Za-z]/g, '').slice(0, 12))}
             placeholder="Card slip: last 4 digits or approval code (optional)"
             placeholderTextColor={QuinckleColors.textTertiary}
-            style={s.splitInput}
+            style={s.cardRefInput}
             autoCapitalize="characters"
             editable={!loading}
             accessibilityLabel="Card slip reference"
           />
         </View>
       )}
-      <View style={s.btnRow}>
-        <TouchableOpacity style={s.btnGhost} onPress={cancelPending} disabled={loading} activeOpacity={0.7}>
-          <Text style={s.btnGhostLabel}>Cancel</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[
-            p.tone === 'cash' ? s.btnCash
-              : p.tone === 'upi' ? s.btnUpi
-              : p.tone === 'khata' ? s.btnKhata
-              : s.btnPrimary,
-            { flex: 2 },
-            (loading || isLoadingPaymentContext || !paymentReady) && { opacity: 0.5 },
-          ]}
-          onPress={confirmPending}
-          disabled={loading || isLoadingPaymentContext || !paymentReady}
-          activeOpacity={0.8}
-        >
-          {loading ? <ActivityIndicator color="#fff" size="small" /> : <Text style={s.btnLabel}>Confirm</Text>}
-        </TouchableOpacity>
-      </View>
+      <SwipeConfirm
+        busy={loading}
+        disabled={!b.ready || isLoadingPaymentContext || !paymentReady}
+        onCancel={b.onCancel}
+        onConfirm={() => { if (b.ready) void submit(b.splits, b.dueOptions ?? null); }}
+      />
     </View>
   );
 
@@ -1121,33 +1120,15 @@ export default function PaymentCollectScreen() {
           </TouchableOpacity>
         )}
 
-        {/* One confirmation for every method — cash, split and khata land here;
-            UPI confirms inside its own sheet, next to the QR. */}
-        {step === 'confirm' && pending && !upiSheetOpen && confirmBar(pending)}
+        {/* One swipe bar for every method — cash, card, split and khata land
+            here; UPI has the same bar inside its own sheet, under the QR. */}
+        {mode === 'normal' && step === 'confirm' && pending && !upiSheetOpen && payBar({
+          splits: pending.splits, dueOptions: pending.dueOptions, question: pending.question,
+          ready: true, onCancel: cancelPending,
+        })}
+        {mode === 'split' && payBar(splitBar())}
+        {mode === 'khata' && payBar(khataBar())}
 
-        {mode === 'split' && step === 'choose' && (
-          <TouchableOpacity
-            style={[s.btnPrimary, (!splitValid || loading || isLoadingPaymentContext || !paymentReady) && s.btnMuted]}
-            onPress={handleSplitPaid}
-            disabled={!splitValid || loading || isLoadingPaymentContext || !paymentReady}
-            activeOpacity={0.8}
-          >
-            {loading || isVerifyingDue ? <ActivityIndicator color="#fff" size="small" /> : <Text style={s.btnLabel}>Mark as Paid</Text>}
-          </TouchableOpacity>
-        )}
-
-        {mode === 'khata' && step === 'choose' && (
-          <TouchableOpacity
-            style={[s.btnKhata, (!khataValid || loading || isLoadingPaymentContext || !paymentReady) && s.btnMuted]}
-            onPress={handleKhataConfirm}
-            disabled={!khataValid || loading || isLoadingPaymentContext || !paymentReady}
-            activeOpacity={0.8}
-          >
-            {loading
-              ? <ActivityIndicator color="#fff" size="small" />
-              : <Text style={s.btnLabel}>Record ₹{khataDueAmount.toLocaleString('en-IN')} due</Text>}
-          </TouchableOpacity>
-        )}
       </View>
       ) : null}
 
@@ -1169,16 +1150,7 @@ export default function PaymentCollectScreen() {
             </TouchableOpacity>
           )}
           <View style={{ alignSelf: 'stretch', marginTop: Spacing.lg }}>
-            {step === 'confirm' && pending?.tone === 'upi' ? confirmBar(pending) : (
-              <TouchableOpacity
-                style={[s.btnUpi, { flex: 0 }, (loading || isLoadingPaymentContext || !paymentReady) && s.btnMuted]}
-                onPress={handleUpiPay}
-                disabled={loading || isLoadingPaymentContext || !paymentReady}
-                activeOpacity={0.8}
-              >
-                {loading ? <ActivityIndicator color="#fff" size="small" /> : <Text style={s.btnLabel}>{intentId ? 'Mark as paid' : 'Payment received'}</Text>}
-              </TouchableOpacity>
-            )}
+            {payBar(upiBar())}
           </View>
         </View>
       </BottomSheet>
@@ -1318,6 +1290,12 @@ const s = StyleSheet.create({
   btnGhostLabel: { color: QuinckleColors.textSecondary, fontSize: 16, fontWeight: '500' },
   confirmWrap: { gap: Spacing.md },
   confirmMsg: { color: QuinckleColors.textSecondary, fontSize: 14, textAlign: 'center' },
+  cardRefField: {
+    flexDirection: 'row', alignItems: 'center', gap: Spacing.sm,
+    height: 48, borderRadius: Radius.md, paddingHorizontal: Spacing.md,
+    backgroundColor: QuinckleColors.surface, borderWidth: 1, borderColor: QuinckleColors.border,
+  },
+  cardRefInput: { flex: 1, color: QuinckleColors.textPrimary, fontSize: 14, padding: 0 },
 
   // Khata (due) mode
   btnKhata: {
