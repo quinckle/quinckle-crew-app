@@ -31,6 +31,9 @@ function createStation({ dataDir, allowedHosts, log = console }) {
   let server = null;
   let timer = null;
   let ticking = false;
+  // Quitting mid-sync: the database closes when that sync is done, not under it.
+  let stopped = false;
+  let closeWhenIdle = false;
   const nudged = { snapshot: false, sessions: false };
   const state = {
     cloudOnline: null,
@@ -72,7 +75,11 @@ function createStation({ dataDir, allowedHosts, log = console }) {
 
   function setOnline(online) {
     if (online) {
-      if (state.offlineSince) store.del('offlineSince');
+      if (state.offlineSince) {
+        // Remembered for the owner: Partner shows the last outage and its bills.
+        store.put('lastOffline', { from: new Date(state.offlineSince).toISOString(), to: new Date().toISOString() });
+        store.del('offlineSince');
+      }
       state.offlineSince = null;
     } else if (!state.offlineSince) {
       state.offlineSince = Date.now();
@@ -97,7 +104,7 @@ function createStation({ dataDir, allowedHosts, log = console }) {
   }
 
   async function tick() {
-    if (ticking || !config()) return;
+    if (stopped || ticking || !config()) return;
     ticking = true;
     try {
       const me = await cloud('/api/crew/station/me');
@@ -107,7 +114,7 @@ function createStation({ dataDir, allowedHosts, log = console }) {
       if (!me.isStation) { stopServer(); return; }
       ensureServer();
 
-      await cloud('/api/crew/station/heartbeat', { method: 'POST', body: { lanAddress: lanAddress(), lanPort: PORT } });
+      await cloud('/api/crew/station/heartbeat', { method: 'POST', body: { lanAddress: lanAddress(), lanPort: PORT, lastOffline: store.get('lastOffline')?.value ?? null } });
 
       // Back online: send what happened offline, oldest first, before
       // refreshing the mirror (the open bills must include it).
@@ -136,6 +143,7 @@ function createStation({ dataDir, allowedHosts, log = console }) {
       }
     } finally {
       ticking = false;
+      if (closeWhenIdle) { closeWhenIdle = false; store.close(); }
     }
   }
 
@@ -204,9 +212,15 @@ function createStation({ dataDir, allowedHosts, log = console }) {
       timer = setInterval(() => void tick(), TICK_MS);
     },
     stop() {
+      stopped = true;
       clearInterval(timer);
       stopServer();
-      store.close();
+      if (ticking) closeWhenIdle = true;
+      else store.close();
+    },
+    /** Resolves when no sync is running (tests). */
+    async idle() {
+      while (ticking) await new Promise((r) => setTimeout(r, 20));
     },
     // for tests
     _tick: tick,
