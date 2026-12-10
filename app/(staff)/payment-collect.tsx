@@ -23,7 +23,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import QRCode from 'react-native-qrcode-svg';
 import { useAuth } from '../../context/AuthContext';
-import { crewEbill, crewOrders, crewPayments, crewSessions, restaurantApi, type EbillCredits, type BillBreakdown, type CollectDueOptions, type CollectSplitMethod, type CrewOrderPaymentContext, type SessionCollectible } from '../../services/api';
+import { crewEbill, crewOrders, crewPayments, crewSessions, restaurantApi, type EbillCredits, type BillBreakdown, type CollectDueOptions, type CollectSplitMethod, type CollectTableResult, type CrewOrderPaymentContext, type SessionCollectible } from '../../services/api';
 import { BillExplainSheet, explainBreakdown, explainSessionBill, type ExplainedBill } from '../../components/ui/BillExplainSheet';
 import { BottomSheet } from '../../components/ui/BottomSheet';
 import { SwipeConfirm } from '../../components/ui/SwipeConfirm';
@@ -450,6 +450,12 @@ export default function PaymentCollectScreen() {
     const cardReference = splits.some(sp => sp.method === 'CARD') ? (cardRef.trim() || null) : null;
     setLoading(true);
     try {
+      const wantFree = autoFree && canAutoFree;
+      // The backend frees the table in the same call (`free_table`), so the
+      // success screen shows as soon as the payment is saved — one round
+      // trip, not four. An older backend sends no `table`; then the check +
+      // close run in the background below, like the takeaway hand-over.
+      let table: CollectTableResult | undefined;
       if (intentId) {
         if (splits.length > 0 && intentMethod === 'UPI_DIRECT' && splits[0].method !== 'UPI_DIRECT') {
           Alert.alert('Invalid method', 'This request must be confirmed as UPI Direct.');
@@ -459,47 +465,46 @@ export default function PaymentCollectScreen() {
         await crewPayments.confirmPaymentIntent(intentId);
       } else if (isSessionCollect) {
         // Whole-table: settle every pending order the card was showing.
-        await crewPayments.collectSessionPayment(sessionId, effectiveOrderIds, staffId, splits, buildSessionIdempotencyKey(splits), null, dueOptions ?? null, cardReference);
+        const res = await crewPayments.collectSessionPayment(sessionId, effectiveOrderIds, staffId, splits, buildSessionIdempotencyKey(splits), null, dueOptions ?? null, cardReference, wantFree);
+        table = res?.table;
       } else {
-        await crewPayments.collectPayment(orderId, staffId, splits, buildCollectIdempotencyKey(splits), null, dueOptions ?? null, cardReference);
+        const res = await crewPayments.collectPayment(orderId, staffId, splits, buildCollectIdempotencyKey(splits), null, dueOptions ?? null, cardReference, wantFree);
+        table = res?.table;
       }
-      // Auto-free: only once the server says nothing is left on the session —
-      // a single-order collect, or a round that landed mid-collect, leaves
-      // money owed, and freeing then would push it to Outstanding. A failure
-      // here never undoes the payment; staff just free it by hand as before.
-      let freed = false;
-      let freeFailed = false;
-      if (autoFree && canAutoFree) {
-        try {
-          const left = await crewSessions.getCollectible(sessionId);
-          if ((left?.data?.orderCount ?? 1) === 0) {
-            await crewSessions.end(sessionId);
-            freed = true;
-            freedRef.current = true;
-          }
-        } catch {
-          freeFailed = true;
-        }
-      }
-      // Same contract for takeaway hand-over: the payment is already banked,
-      // so a failure only means staff hand it over from the Takeaway tab.
-      let handedOver = false;
-      let handoverFailed = false;
-      if (autoHandover && canAutoHandover) {
-        try {
-          await crewOrders.handoverTakeaway(orderId);
-          handedOver = true;
-        } catch {
-          handoverFailed = true;
-        }
-      }
+      if (table?.freed) freedRef.current = true;
+      const doHandover = autoHandover && canAutoHandover;
       // Sound + buzz the moment the payment is confirmed, before any animation.
       playPaymentSuccess();
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setSuccessInfo({
-        tableNumber, locationLabel, total: resolvedTotal, splits, freed, freeFailed, handedOver, handoverFailed,
+        tableNumber, locationLabel, total: resolvedTotal, splits,
+        freed: !!table?.freed, freeFailed: !!table?.free_failed, handedOver: false, handoverFailed: false,
         ebill: wantEbill ? 'sending' : null,
       });
+      // Auto-free on an older backend: only once the server says nothing is
+      // left on the session. A failure never undoes the payment; staff free
+      // it by hand, and the success screen's chip says so.
+      if (wantFree && !table) {
+        void (async () => {
+          try {
+            const left = await crewSessions.getCollectible(sessionId);
+            if ((left?.data?.orderCount ?? 1) === 0) {
+              await crewSessions.end(sessionId);
+              freedRef.current = true;
+              setSuccessInfo(prev => (prev ? { ...prev, freed: true } : prev));
+            }
+          } catch {
+            setSuccessInfo(prev => (prev ? { ...prev, freeFailed: true } : prev));
+          }
+        })();
+      }
+      // Takeaway hand-over: the payment is already banked, so a failure only
+      // means staff hand it over from the Takeaway tab.
+      if (doHandover) {
+        crewOrders.handoverTakeaway(orderId)
+          .then(() => setSuccessInfo(prev => (prev ? { ...prev, handedOver: true } : prev)))
+          .catch(() => setSuccessInfo(prev => (prev ? { ...prev, handoverFailed: true } : prev)));
+      }
       // After the payment (and the auto-free) — the bill is final now. Runs in
       // the background; the success screen's chip follows it.
       if (wantEbill) {

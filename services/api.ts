@@ -1227,6 +1227,9 @@ export interface CollectDueOptions {
   dueDate?: string | null; // YYYY-MM-DD
 }
 
+/** What the backend did to the table after a collect with free_table. */
+export type CollectTableResult = { freed: boolean; remaining_orders: number | null; free_failed: boolean };
+
 export const crewPayments = {
   // v3: Unified Collection endpoint. Supports splits, one per method:
   // [{method:'CASH', amount:200},{method:'UPI_DIRECT', amount:320}] or a khata
@@ -1242,6 +1245,8 @@ export const crewPayments = {
     dueOptions?: CollectDueOptions | null,
     /** Card slip: last 4 digits or approval code (optional). */
     cardReference?: string | null,
+    /** Close the table in the same call once nothing is left to collect. */
+    freeTable?: boolean,
   ) =>
     request<{
       success: true;
@@ -1255,6 +1260,8 @@ export const crewPayments = {
       due_id?: string | null;
       collected_by: string;
       paid_at: string;
+      /** Only when freeTable was sent and the backend supports it. */
+      table?: CollectTableResult;
     }>('POST', '/api/crew/payments/collect', {
       order_id:      orderId,
       staff_id:      staffId,
@@ -1265,6 +1272,7 @@ export const crewPayments = {
       customer_phone: dueOptions?.customerPhone ?? null,
       customer_name:  dueOptions?.customerName ?? null,
       due_date:       dueOptions?.dueDate ?? null,
+      ...(freeTable ? { free_table: true } : {}),
     }, true),
 
   // v3 (whole table): settle EVERY pending order the card was showing in one
@@ -1280,6 +1288,8 @@ export const crewPayments = {
     dueOptions?: CollectDueOptions | null,
     /** Card slip: last 4 digits or approval code (optional). */
     cardReference?: string | null,
+    /** Close the table in the same call once nothing is left to collect. */
+    freeTable?: boolean,
   ) =>
     request<{
       success: true;
@@ -1293,6 +1303,7 @@ export const crewPayments = {
       due_ids?: string[];
       collected_by: string;
       paid_at: string;
+      table?: CollectTableResult;
     }>('POST', '/api/crew/payments/collect-session', {
       session_id:      sessionId,
       order_ids:       orderIds,
@@ -1304,6 +1315,7 @@ export const crewPayments = {
       customer_phone: dueOptions?.customerPhone ?? null,
       customer_name:  dueOptions?.customerName ?? null,
       due_date:       dueOptions?.dueDate ?? null,
+      ...(freeTable ? { free_table: true } : {}),
     }, true),
 
   // Powers the cash-collection screen: pending requests + today's history.
