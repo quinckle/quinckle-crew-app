@@ -4,7 +4,24 @@
  */
 
 import { Platform } from 'react-native';
+import { Asset } from 'expo-asset';
 import { Audio } from 'expo-av';
+
+/**
+ * The sound is played from a copy in the app's cache, and Android may empty that
+ * while the app is open (a phone short of storage). The asset still believes the
+ * copy is there, so every play fails until a restart unless it is told otherwise.
+ */
+async function load(file: number): Promise<Audio.Sound> {
+  try {
+    return (await Audio.Sound.createAsync(file)).sound;
+  } catch {
+    const asset = Asset.fromModule(file);
+    asset.downloaded = false;
+    asset.localUri = null;
+    return (await Audio.Sound.createAsync(file)).sound;
+  }
+}
 
 export async function play(file: number): Promise<void> {
   try {
@@ -16,12 +33,15 @@ export async function play(file: number): Promise<void> {
       playsInSilentModeIOS: true,
       staysActiveInBackground: Platform.OS === 'android',
     });
-    const { sound } = await Audio.Sound.createAsync(file);
+    const sound = await load(file);
     await sound.playAsync();
     sound.setOnPlaybackStatusUpdate((s) => {
       if (s.isLoaded && s.didJustFinish) void sound.unloadAsync();
     });
-  } catch { /* non-fatal */ }
+  } catch (e) {
+    // Non-fatal, but not silent while developing.
+    if (__DEV__) console.log('[sound] could not play', e);
+  }
 }
 
 /** Warm two-note marimba tap (C5→G5) — payment collected. */

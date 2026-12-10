@@ -67,6 +67,7 @@ import { DuePaymentSheet, type DuePaymentDetails } from '../../components/ui/Due
 import { getHandoverOnCollect, setHandoverOnCollect } from '../../services/takeawayHandover';
 import { AdjustBillForm } from './adjust-bill';
 import { PlacingOrderOverlay, type PlacingOrderJob } from '../../components/ui/PlacingOrderOverlay';
+import { SheetTextInput } from '../../components/ui/SheetTextInput';
 
 // Takeaway is paid at the counter, usually right as it is punched — so the
 // method is picked on the bottom bar BEFORE placing and collected in the same
@@ -1271,7 +1272,7 @@ export default function OrderMenuScreen() {
   const noteSheetJsx = (
     <BottomSheet visible={!!noteItem} onClose={() => setNoteItemId(null)} title={noteItem ? `Note · ${noteItem.name}` : 'Note'}>
       <View style={{ paddingHorizontal: Spacing.xl, paddingBottom: Spacing.lg, gap: Spacing.md }}>
-        <TextInput
+        <SheetTextInput
           style={styles.noteSheetInput}
           placeholder="e.g. no onions, extra spicy…"
           placeholderTextColor={QuinckleColors.textMuted}

@@ -10,12 +10,13 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet } from './BottomSheet';
 import { ReasonChips } from './ReasonSheet';
 import { REFUND_REASONS, isReasonComplete, toReasonPayload, type CancelReason } from '../../constants/adjustmentReasons';
 import { QuinckleColors } from '../../constants/Colors';
+import { SheetTextInput } from './SheetTextInput';
 
 export type RefundMethod = 'CASH' | 'UPI_DIRECT';
 
@@ -84,7 +85,7 @@ export function RefundSheet({ visible, refundable, orderLabel, busy = false, onC
         </View>
 
         {!full && (
-          <TextInput
+          <SheetTextInput
             style={styles.amountInput}
             value={amountText}
             onChangeText={(t) => setAmountText(t.replace(/[^\d.]/g, ''))}

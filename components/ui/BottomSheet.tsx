@@ -8,14 +8,14 @@
  *   </BottomSheet>
  */
 
+import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Dimensions,
-  KeyboardAvoidingView,
+  Keyboard,
   LayoutChangeEvent,
   PanResponder,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -26,10 +26,15 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QuinckleColors, Radius, Spacing, Typography } from '../../constants/Colors';
 import { registerOpenSheet } from '../../stores/openSheets';
+import { SheetKeyboardAvoider } from './keyboard';
+import { SheetLandedContext } from './SheetTextInput';
+import { TintFade } from './TintFade';
 
 const { height: SCREEN_H } = Dimensions.get('window');
 const DISMISS_DISTANCE = 80;
 const DISMISS_VELOCITY = 0.5;
+// When the sheet has all but arrived: time to raise the keyboard.
+const LANDED_MS = 240;
 
 export interface BottomSheetProps {
   visible: boolean;
@@ -59,6 +64,22 @@ export interface BottomSheetProps {
    * stretching edge to edge. Phones narrower than this are unaffected.
    */
   maxWidth?: number;
+  /**
+   * Washes this colour up from the sheet's bottom. A tinted sheet sits flush
+   * with the screen edge so the colour runs all the way down.
+   */
+  footerTint?: string | string[];
+  /** Limits the wash to this much of the bottom; the whole sheet when omitted. */
+  footerTintHeight?: number;
+  /**
+   * An ✕ at the top left, for a sheet without a `title`. It is greyed out
+   * while the sheet is not dismissible.
+   */
+  closeButton?: boolean;
+  /** Fills the screen below the status bar, shrinking when the keyboard opens. */
+  fullHeight?: boolean;
+  /** Typed input inside: no drag or backdrop-tap dismiss, only its own ✕. */
+  holdsForm?: boolean;
   children: React.ReactNode;
 }
 
@@ -70,6 +91,11 @@ export function BottomSheet({
   disableInternalScroll = false,
   dismissible = true,
   maxWidth,
+  footerTint,
+  footerTintHeight,
+  closeButton = false,
+  fullHeight = false,
+  holdsForm = false,
   children,
 }: BottomSheetProps) {
   const insets = useSafeAreaInsets();
@@ -83,18 +109,23 @@ export function BottomSheet({
   const sheetHeight = useRef(SCREEN_H);
   const closing = useRef(false);
   const layoutFired = useRef(false);
+  const [landed, setLanded] = useState(false);
+  const landTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (landTimer.current) clearTimeout(landTimer.current); }, []);
 
   // Stable refs so PanResponder (created once) always sees the latest version
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   // Same reason: the PanResponder is created once, so it reads this rather
   // than closing over the prop.
-  const dismissibleRef = useRef(dismissible);
-  useEffect(() => { dismissibleRef.current = dismissible; }, [dismissible]);
+  const dismissibleRef = useRef(dismissible && !holdsForm);
+  useEffect(() => { dismissibleRef.current = dismissible && !holdsForm; }, [dismissible, holdsForm]);
 
   // ── Animations ──────────────────────────────────────────────────────────────
 
   const animateOpen = useCallback(() => {
+    if (landTimer.current) clearTimeout(landTimer.current);
+    landTimer.current = setTimeout(() => setLanded(true), LANDED_MS);
     Animated.parallel([
       Animated.timing(backdropOpacity, { toValue: 1, duration: 260, useNativeDriver: true }),
       Animated.spring(translateY, {
@@ -112,6 +143,9 @@ export function BottomSheet({
   const animateClose = useCallback((cb?: () => void) => {
     if (closing.current) return;
     closing.current = true;
+    // The keyboard leaves with the sheet rather than after it.
+    if (landTimer.current) clearTimeout(landTimer.current);
+    Keyboard.dismiss();
     Animated.parallel([
       Animated.timing(backdropOpacity, { toValue: 0, duration: 200, useNativeDriver: true }),
       Animated.spring(translateY, {
@@ -140,6 +174,7 @@ export function BottomSheet({
     if (visible) {
       closing.current = false;
       layoutFired.current = false;
+      setLanded(false);
       translateY.setValue(SCREEN_H);
       backdropOpacity.setValue(0);
       setMounted(true);
@@ -219,15 +254,15 @@ export function BottomSheet({
       >
         <Pressable
           style={StyleSheet.absoluteFill}
-          onPress={dismissible ? () => animateClose(onClose) : undefined}
+          onPress={dismissible && !holdsForm ? () => animateClose(onClose) : undefined}
         />
       </Animated.View>
 
       {/* Sheet */}
-      <KeyboardAvoidingView
-        behavior="padding"
-        keyboardVerticalOffset={Platform.OS === 'android' ? 0 : 0}
-        style={styles.kav}
+      <SheetKeyboardAvoider
+        bottomInset={insets.bottom}
+        // The top padding keeps a tall sheet clear of the status bar.
+        style={[styles.kav, !fullHeight && { paddingTop: insets.top }]}
         pointerEvents="box-none"
       >
         <Animated.View
@@ -237,6 +272,7 @@ export function BottomSheet({
               maxHeight: SCREEN_H * maxHeightRatio,
               // Fixed height when child owns scrolling (FlatList inside)
               ...(disableInternalScroll && { height: SCREEN_H * maxHeightRatio }),
+              ...(fullHeight && { flex: 1, height: undefined, maxHeight: undefined, marginTop: insets.top + Spacing.sm }),
               ...(floating && {
                 width: maxWidth,
                 alignSelf: 'center' as const,
@@ -245,15 +281,21 @@ export function BottomSheet({
                 borderColor: QuinckleColors.border,
               }),
               // Float clear of the screen edges (safe-area aware).
-              marginBottom: insets.bottom + Spacing.sm,
-              paddingBottom: Spacing.lg,
+              marginBottom: footerTint ? 0 : insets.bottom + Spacing.sm,
+              paddingBottom: footerTint ? insets.bottom + Spacing.lg : Spacing.lg,
               transform: [{ translateY }],
             },
           ]}
           onLayout={onLayout}
           {...pan.panHandlers}
         >
-          <View style={styles.handle} />
+          {footerTint && (
+            <View style={styles.tint} pointerEvents="none">
+              <TintFade colors={([] as string[]).concat(footerTint)} base={QuinckleColors.surface} height={footerTintHeight} />
+            </View>
+          )}
+
+          <View style={[styles.handle, holdsForm && { opacity: 0 }]} />
 
           {title != null && (
             <View style={styles.titleRow}>
@@ -261,7 +303,8 @@ export function BottomSheet({
             </View>
           )}
 
-          {disableInternalScroll ? (
+          <SheetLandedContext.Provider value={landed}>
+          {disableInternalScroll || fullHeight ? (
             <View style={{ flex: 1 }}>{children}</View>
           ) : (
             <ScrollView
@@ -272,8 +315,22 @@ export function BottomSheet({
               {children}
             </ScrollView>
           )}
+          </SheetLandedContext.Provider>
+
+          {closeButton && (
+            <Pressable
+              style={[styles.close, !dismissible && { opacity: 0.4 }]}
+              onPress={() => animateClose(onClose)}
+              disabled={!dismissible}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+            >
+              <Ionicons name="close" size={20} color={QuinckleColors.textSecondary} />
+            </Pressable>
+          )}
         </Animated.View>
-      </KeyboardAvoidingView>
+      </SheetKeyboardAvoider>
     </View>
   );
 }
@@ -287,6 +344,8 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
+    // Gives way, and scrolls, when the keyboard leaves less room.
+    flexShrink: 1,
     backgroundColor: QuinckleColors.surface,
     borderTopLeftRadius: Radius.xxl,
     borderTopRightRadius: Radius.xxl,
@@ -296,6 +355,12 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 20,
     elevation: 24,
+  },
+  tint: {
+    ...StyleSheet.absoluteFillObject,
+    borderTopLeftRadius: Radius.xxl,
+    borderTopRightRadius: Radius.xxl,
+    overflow: 'hidden',
   },
   handle: {
     width: 38,
@@ -309,6 +374,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.xl,
     paddingTop: Spacing.xs,
     paddingBottom: Spacing.lg,
+  },
+  close: {
+    position: 'absolute', top: 20, left: Spacing.lg, width: 36, height: 36, borderRadius: 18,
+    backgroundColor: QuinckleColors.surfaceMuted, borderWidth: 1, borderColor: QuinckleColors.border,
+    alignItems: 'center', justifyContent: 'center',
   },
   titleText: {
     ...Typography.subtitle,

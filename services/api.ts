@@ -606,9 +606,17 @@ export interface SessionCollectible {
   tableNumber: number;
   customerName: string | null;
   customerPhone: string | null;
+  /** The crew's own note on this bill. */
+  note?: string | null;
 }
 
 export const crewSessions = {
+  /** Empty clears it. Never printed for the guest. */
+  saveNote: (sessionId: string, note: string) =>
+    request<{ success: boolean; data: { note: string | null } }>(
+      'PATCH', `/api/crew/sessions/${sessionId}/note`, { note }, true
+    ),
+
   // newParty (shared seating): seat a SEPARATE party on an occupied table —
   // the backend assigns the next free party slot (409 TABLE_PARTIES_FULL at cap).
   start: (tableId: string, newParty?: boolean) =>

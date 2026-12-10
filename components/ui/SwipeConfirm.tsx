@@ -3,7 +3,8 @@
  *
  *   [ ✕ ]  [ →  Swipe to confirm  › ]
  *
- * ✕ cancels. Dragging the white handle past 85% of the track calls
+ * ✕ cancels, and is left out when there is no `onCancel` (a sheet with its own
+ * ✕) so the track takes the full width. Dragging the white handle past 85% of the track calls
  * `onConfirm`; the handle then parks at the end and shows `busyLabel` while
  * `busy` is true, and springs home when it goes false again (an error). If the
  * caller never goes busy (it stopped on a check of its own), it springs home
@@ -23,7 +24,7 @@ export function SwipeConfirm({
   onConfirm, onCancel, busy = false, disabled = false, label = 'Swipe to confirm', busyLabel = 'Recording…',
 }: {
   onConfirm: () => void;
-  onCancel: () => void;
+  onCancel?: () => void;
   busy?: boolean;
   disabled?: boolean;
   label?: string;
@@ -75,17 +76,19 @@ export function SwipeConfirm({
 
   return (
     <View style={styles.row}>
-      <TouchableOpacity
-        style={[styles.cancel, busy && { opacity: 0.4 }]}
-        onPress={onCancel}
-        disabled={busy}
-        activeOpacity={0.7}
-        accessibilityRole="button"
-        accessibilityLabel="Cancel"
-        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-      >
-        <Ionicons name="close" size={22} color={C.textSecondary} />
-      </TouchableOpacity>
+      {onCancel && (
+        <TouchableOpacity
+          style={[styles.cancel, busy && { opacity: 0.4 }]}
+          onPress={onCancel}
+          disabled={busy}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel"
+          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+        >
+          <Ionicons name="close" size={22} color={C.textSecondary} />
+        </TouchableOpacity>
+      )}
       <View
         style={[styles.track, disabled && !busy && { opacity: 0.4 }]}
         onLayout={e => setWidth(e.nativeEvent.layout.width)}

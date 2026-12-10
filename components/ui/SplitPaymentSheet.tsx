@@ -10,12 +10,13 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QuinckleColors, Radius, Spacing, Typography } from '../../constants/Colors';
 import { BottomSheet } from './BottomSheet';
 import { RightDrawer } from './CartReviewSheet';
+import { SheetTextInput } from './SheetTextInput';
 
 export interface SplitPaymentSheetProps {
   visible: boolean;
@@ -81,7 +82,7 @@ function SplitForm({ visible, total, initialCash, onConfirm, onClose }: SplitPay
           <Text style={styles.colLabel}>Cash</Text>
           <View style={[styles.field, styles.fieldActive]}>
             <Text style={styles.currency}>₹</Text>
-            <TextInput
+            <SheetTextInput
               value={cashInput}
               onChangeText={(raw) => setCashInput(raw.replace(/[^\d]/g, '').slice(0, 7))}
               keyboardType="number-pad"

@@ -2,10 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Animated,
   Dimensions,
-  KeyboardAvoidingView,
   LayoutChangeEvent,
   PanResponder,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,6 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QuinckleColors, Radius, Spacing, Typography } from '@/constants/Colors';
+import { SheetKeyboardAvoider } from '@/components/ui/keyboard';
 
 const { height: SCREEN_H } = Dimensions.get('window');
 const DISMISS_DISTANCE = 80;
@@ -172,10 +171,9 @@ export function BottomSheet({
       </Animated.View>
 
       {/* Sheet */}
-      <KeyboardAvoidingView
-        behavior="padding"
-        keyboardVerticalOffset={Platform.OS === 'android' ? 0 : 0}
-        style={styles.kav}
+      <SheetKeyboardAvoider
+        bottomInset={insets.bottom}
+        style={[styles.kav, { paddingTop: insets.top }]}
         pointerEvents="box-none"
       >
         <Animated.View
@@ -206,7 +204,7 @@ export function BottomSheet({
             {children}
           </ScrollView>
         </Animated.View>
-      </KeyboardAvoidingView>
+      </SheetKeyboardAvoider>
     </View>
   );
 }
@@ -224,6 +222,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
+    flexShrink: 1,
     backgroundColor: QuinckleColors.surface,
     borderTopLeftRadius: Radius.xxl,
     borderTopRightRadius: Radius.xxl,

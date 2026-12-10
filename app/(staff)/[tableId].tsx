@@ -226,7 +226,7 @@ export default function TableDetail() {
    * `edgeToEdgeEnabled` is on, so Android draws this app UNDER the system
    * navigation bar. The bar used to hardcode 24px, which happens to clear a
    * gesture-nav pill (~16-24px) but NOT the 3-button nav bar (~48px) — on those
-   * devices the system buttons sat on top of "Send to Payment Collection".
+   * devices the system buttons sat on top of "Collect payment".
    *
    * The Math.max floor keeps the old 24px on any device that reports no inset,
    * so nothing regresses where it already looked right.
@@ -369,7 +369,6 @@ export default function TableDetail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startOrder]);
 
-  const [isRequestingCollection, setIsRequestingCollection] = useState(false);
 
   // UPI QR generator
   const [upiId, setUpiId]           = useState<string | null>(null);
@@ -1008,40 +1007,27 @@ export default function TableDetail() {
   // longer offers a "Collect Cash" action because cash collection is driven
   // by diner-initiated cash checkouts (paymentStatus: PENDING_CASH).
 
-  const requestCollection = async () => {
-    if (isPaid || !sessionId || isRequestingCollection || grandTotal <= 0 || orders.length === 0) return;
-    setIsRequestingCollection(true);
-    try {
-      // Flag the session's orders PENDING_STAFF_COLLECTION server-side (so
-      // other devices / the dashboard see them), then jump STRAIGHT to this
-      // table's collection sheet — no detour through the stacked cash-collection
-      // list. The bill refetch happens in the background; the focus effect
-      // re-syncs this screen when the crew comes back anyway.
-      const res = await crewSessions.requestCollection(sessionId, sessionCustomerPhone ?? '', sessionCustomerName ?? null);
-      void loadBill();
-      const orderIds = res?.data?.orderIds?.length ? res.data.orderIds : orders.map(o => o.order_id);
-      const amount = Number(res?.data?.totalAmount ?? 0) > 0 ? Number(res.data.totalAmount) : grandTotal;
-      router.push({
-        pathname: '/(staff)/payment-collect',
-        params: {
-          orderId: orderIds[0] ?? '',
-          sessionId,
-          orderIds: JSON.stringify(orderIds),
-          tableNumber: String(tableNum ?? ''),
-          amount: String(amount),
-          customerName: sessionCustomerName ?? '',
-          customerPhone: sessionCustomerPhone ?? '',
-        },
-      });
-    } catch (err: any) {
-      showDialog(
-        'Could not create collection request',
-        err?.message ?? 'Please try again from the Payment Collection screen.',
-        [{ label: 'OK', onPress: () => {} }],
-      );
-    } finally {
-      setIsRequestingCollection(false);
-    }
+  // Opens at once. The collection screen raises the request itself behind its
+  // placeholder, so nothing can be recorded before the server has taken it.
+  const openingCollect = useRef(false);
+  useFocusEffect(useCallback(() => { openingCollect.current = false; }, []));
+  const requestCollection = () => {
+    if (isPaid || !sessionId || openingCollect.current || grandTotal <= 0 || orders.length === 0) return;
+    openingCollect.current = true;
+    const orderIds = orders.map(o => o.order_id);
+    router.push({
+      pathname: '/(staff)/payment-collect',
+      params: {
+        orderId: orderIds[0] ?? '',
+        sessionId,
+        orderIds: JSON.stringify(orderIds),
+        tableNumber: String(tableNum ?? ''),
+        amount: String(grandTotal),
+        customerName: sessionCustomerName ?? '',
+        customerPhone: sessionCustomerPhone ?? '',
+        request: '1',
+      },
+    });
   };
 
   // ── Print handlers ──────────────────────────────────────────────────────────
@@ -2111,10 +2097,9 @@ export default function TableDetail() {
         {actionSheetRow({ key: 'swap', icon: 'swap-horizontal', label: 'Swap table', onPress: () => { void openSwapModal(); }, last: isPaid })}
         {!isPaid && actionSheetRow({
           key: 'collect', icon: 'checkmark-circle-outline',
-          label: isRequestingCollection ? 'Requesting...' : 'Send to Payment Collection',
+          label: 'Collect payment',
           color: QuinckleColors.success,
-          disabled: isRequestingCollection,
-          onPress: () => { setActionMenuOpen(false); void requestCollection(); },
+          onPress: () => { setActionMenuOpen(false); requestCollection(); },
           last: true,
         })}
       </View>
@@ -2269,16 +2254,13 @@ export default function TableDetail() {
             <View style={styles.railFooter}>
               {!isPaid && grandTotal > 0 && orders.length > 0 ? (
                 <TouchableOpacity
-                  style={[styles.collectBtn, isRequestingCollection && { opacity: 0.65 }]}
-                  onPress={() => { setIsExpanded(false); void requestCollection(); }}
-                  disabled={isRequestingCollection}
+                  style={styles.collectBtn}
+                  onPress={() => { setIsExpanded(false); requestCollection(); }}
                   activeOpacity={0.85}
                 >
-                  {isRequestingCollection
-                    ? <ActivityIndicator size="small" color="#fff" />
-                    : <Ionicons name="cash-outline" size={16} color="#fff" />}
+                  <Ionicons name="cash-outline" size={16} color="#fff" />
                   <Text style={styles.collectBtnText}>
-                    {isRequestingCollection ? 'Creating request...' : 'Send to Payment Collection'}
+                    Collect payment
                   </Text>
                 </TouchableOpacity>
               ) : isPaid ? (
@@ -2390,21 +2372,16 @@ export default function TableDetail() {
 
           {!isPaid && grandTotal > 0 && orders.length > 0 && (
             <TouchableOpacity
-              style={[styles.collectBtn, isRequestingCollection && { opacity: 0.65 }]}
+              style={styles.collectBtn}
               onPress={() => {
                 setIsExpanded(false);
-                void requestCollection();
+                requestCollection();
               }}
-              disabled={isRequestingCollection}
               activeOpacity={0.85}
             >
-              {isRequestingCollection ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <Ionicons name="cash-outline" size={16} color="#fff" />
-              )}
+              <Ionicons name="cash-outline" size={16} color="#fff" />
               <Text style={styles.collectBtnText}>
-                {isRequestingCollection ? 'Creating request...' : 'Send to Payment Collection'}
+                Collect payment
               </Text>
             </TouchableOpacity>
           )}
