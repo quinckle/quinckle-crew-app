@@ -37,6 +37,7 @@ function createStation({ dataDir, allowedHosts, log = console }) {
     cloudOnline: null,
     offlineSince: store.get('offlineSince')?.value ?? null,
     lastError: null,
+    lastUpload: null,
   };
 
   const config = () => store.get('config')?.value ?? null;
@@ -108,6 +109,10 @@ function createStation({ dataDir, allowedHosts, log = console }) {
 
       await cloud('/api/crew/station/heartbeat', { method: 'POST', body: { lanAddress: lanAddress(), lanPort: PORT } });
 
+      // Back online: send what happened offline, oldest first, before
+      // refreshing the mirror (the open bills must include it).
+      if (store.outboxSize() > 0) await upload();
+
       const now = Date.now();
       const snapAge = now - (store.get('snapshot')?.updatedAt ?? 0);
       if (nudged.snapshot || snapAge > SNAPSHOT_EVERY_MS) {
@@ -134,6 +139,27 @@ function createStation({ dataDir, allowedHosts, log = console }) {
     }
   }
 
+  /**
+   * Upload the outbox in batches until it is empty or the cloud stops. The
+   * cloud applies each event once (by seq), so a batch cut off half way is
+   * simply sent again. Once everything is home, the offline ledger is done:
+   * the next outage starts from a fresh copy of the cloud's open bills.
+   */
+  async function upload() {
+    for (let round = 0; round < 50; round++) {
+      const batch = store.pending(100);
+      if (batch.length === 0) break;
+      const res = await cloud('/api/crew/station/events', { method: 'POST', body: { events: batch } });
+      state.lastUpload = { at: Date.now(), applied: res.applied, review: res.review };
+      if (res.ackedSeq != null) store.ack(res.ackedSeq);
+      if (res.stoppedAt != null || res.ackedSeq == null) break;
+    }
+    if (store.outboxSize() === 0 && store.get('ledger')) {
+      store.del('ledger');
+      nudged.sessions = true;
+    }
+  }
+
   function status() {
     return {
       isStation: !!identity(),
@@ -142,6 +168,7 @@ function createStation({ dataDir, allowedHosts, log = console }) {
       snapshotAt: store.get('snapshot')?.updatedAt ?? null,
       sessionsAt: store.get('openSessions')?.updatedAt ?? null,
       outbox: store.outboxSize(),
+      lastUpload: state.lastUpload,
       lanAddress: lanAddress(),
       port: PORT,
     };
