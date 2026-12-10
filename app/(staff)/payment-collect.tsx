@@ -755,8 +755,6 @@ export default function PaymentCollectScreen() {
   const optionRow = (o: {
     key: string; icon: React.ComponentProps<typeof Ionicons>['name']; tint: string; title: string;
     sub?: string; disabled?: boolean; busy?: boolean; selected?: boolean; last?: boolean; onPress: () => void;
-    /** Owner-made method: a colour dot instead of the icon. */
-    dot?: string;
   }) => (
     <TouchableOpacity
       key={o.key}
@@ -767,9 +765,7 @@ export default function PaymentCollectScreen() {
       accessibilityLabel={o.title}
       style={[s.optionRow, !o.last && s.optionRowDivider, o.selected && s.optionRowSelected, o.disabled && { opacity: 0.4 }]}
     >
-      {o.dot
-        ? <View style={s.optionDotWrap}><View style={[s.optionDot, { backgroundColor: o.dot }]} /></View>
-        : <Ionicons name={o.icon} size={21} color={o.tint} />}
+      <Ionicons name={o.icon} size={21} color={o.tint} />
       <View style={{ flex: 1 }}>
         <Text style={s.optionTitle}>{o.title}</Text>
         {!!o.sub && <Text style={s.optionSub} numberOfLines={1}>{o.sub}</Text>}
@@ -965,7 +961,7 @@ export default function PaymentCollectScreen() {
                 onPress: handleCardTap,
               })}
               {!intentId && venueMethods.methods.map(m => optionRow({
-                key: `other-${m.id}`, icon: 'ellipse', tint: m.hex, dot: m.hex, title: m.name,
+                key: `other-${m.id}`, icon: 'wallet-outline', tint: m.hex, title: m.name,
                 busy: isVerifyingDue,
                 selected: step === 'confirm' && pending?.tone === `other:${m.id}`,
                 disabled: loading || !paymentReady,
@@ -1271,8 +1267,6 @@ const s = StyleSheet.create({
   optionRowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: QuinckleColors.border },
   optionRowSelected: { backgroundColor: QuinckleColors.surfaceElevated },
   optionTitle: { color: QuinckleColors.textPrimary, fontSize: 16, fontWeight: '600' },
-  optionDotWrap: { width: 21, alignItems: 'center', justifyContent: 'center' },
-  optionDot: { width: 12, height: 12, borderRadius: 6 },
   methodChipWrap: { flexGrow: 1, flexBasis: 0, minWidth: 96 },
   optionSub: { color: QuinckleColors.textTertiary, fontSize: 12, marginTop: 2 },
   upiSheet: { alignItems: 'center', gap: 10, paddingHorizontal: Spacing.xl },
