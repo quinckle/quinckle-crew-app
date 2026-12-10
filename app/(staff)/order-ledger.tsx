@@ -86,13 +86,16 @@ function normalizeMethod(raw: unknown): string | null {
   if (!s) return null;
   if (s.includes('CASH')) return 'CASH';
   if (s.includes('UPI')) return 'UPI_DIRECT';
-  if (s.includes('ONLINE') || s.includes('PG') || s.includes('RAZORPAY') || s.includes('GATEWAY') || s.includes('CARD')) return 'PAYMENT_GATEWAY';
+  // Card = the venue's own machine, entered by staff — not our gateway.
+  if (s.includes('CARD')) return 'CARD';
+  if (s.includes('ONLINE') || s.includes('PG') || s.includes('RAZORPAY') || s.includes('GATEWAY')) return 'PAYMENT_GATEWAY';
   return null;
 }
 
 const METHOD_META: Record<string, { label: string; color: string; bg: string }> = {
   CASH:            { label: 'Cash',       color: QuinckleColors.warning, bg: 'rgba(245,158,11,0.12)' },
   UPI_DIRECT:      { label: 'UPI Direct', color: '#A855F7',              bg: 'rgba(168,85,247,0.12)' },
+  CARD:            { label: 'Card',       color: QuinckleColors.textPrimary, bg: QuinckleColors.surfaceMutedHover },
   PAYMENT_GATEWAY: { label: 'Gateway',    color: QuinckleColors.info,    bg: 'rgba(59,130,246,0.12)' },
 };
 
@@ -701,8 +704,9 @@ export default function OrderLedger() {
               {([
                 { label: 'Cash', amount: summary.paymentBreakdown.cash, color: QuinckleColors.warning },
                 { label: 'UPI Direct', amount: summary.paymentBreakdown.upiDirect, color: '#A855F7' },
+                { label: 'Card', amount: summary.paymentBreakdown.card ?? 0, color: QuinckleColors.textPrimary },
                 { label: 'Gateway', amount: summary.paymentBreakdown.gateway, color: QuinckleColors.info },
-              ]).map((r) => {
+              ].filter((r) => r.label !== 'Card' || r.amount > 0)).map((r) => {
                 const pct = summary.totalRevenue > 0 ? Math.round((r.amount / summary.totalRevenue) * 100) : 0;
                 return (
                   <View key={r.label} style={styles.bdRow}>

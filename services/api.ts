@@ -527,7 +527,7 @@ export interface LedgerSummary {
   commissionRate: number;
   pgFeeRate: number;
   /** Revenue split by collected payment method (over all paid sessions in range). */
-  paymentBreakdown?: { cash: number; upiDirect: number; gateway: number };
+  paymentBreakdown?: { cash: number; upiDirect: number; gateway: number; card?: number };
 }
 
 export interface LedgerSession {
