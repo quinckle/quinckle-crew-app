@@ -12,6 +12,7 @@ import { profileFromWidth, type PaperProfile } from './paperProfile';
 import { isOffPremise, channelLabel } from '../constants/channel';
 import type { CrewLadder } from './api';
 import { splitBillTax } from './billTax';
+import { shortOrderRef } from './orderRef';
 
 export interface InvoiceItem {
   name: string;
@@ -509,8 +510,8 @@ export function buildInvoiceText(bill: InvoiceBill, paper: PaperProfile | number
   // internal fallback for not-yet-numbered (e.g. offline first-print) bills.
   if (bill.invoiceNumber) {
     lines.push(`[C]<b>Invoice No: ${bill.invoiceNumber}</b>`);
-  } else if (bill.sessionRef) {
-    lines.push(`[C]Session ${bill.sessionRef}`);
+  } else if (shortOrderRef(bill.sessionRef)) {
+    lines.push(`[C]Order no: ${shortOrderRef(bill.sessionRef)}`);
   }
   if (bill.restaurantAddress) {
     for (const ln of wrapText(bill.restaurantAddress, W)) lines.push(`[C]${ln}`);

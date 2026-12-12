@@ -3043,9 +3043,6 @@ export default function StaffDashboard() {
                         ) : null}
                       </View>
                     )}
-                    {item.sessionRef && (
-                      <Text style={styles.takeawayRef}>{item.sessionRef}</Text>
-                    )}
                   </View>
                   <View style={styles.takeawayCardRight}>
                     <View style={styles.takeawayAmountRow}>
@@ -4670,12 +4667,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: QuinckleColors.primary,
     fontWeight: '600',
-  },
-  takeawayRef: {
-    fontSize: 11,
-    color: QuinckleColors.textTertiary,
-    marginTop: 2,
-    fontFamily: 'monospace',
   },
   takeawayNewIconBtn: {
     width: 40,

@@ -22,6 +22,7 @@ import { RefundSheet } from '../../components/ui/RefundSheet';
 import { useManagerApproval } from '../../components/ui/ManagerPinSheet';
 import { PrintProgressOverlay, type PrintJob } from '../../components/ui/PrintProgressOverlay';
 import { SendEbillSheet } from '../../components/ui/SendEbillSheet';
+import { orderLabel } from '@/services/orderRef';
 
 // ── Formatters ────────────────────────────────────────────────────────────────
 function fmtMoney(n: number): string {
@@ -390,7 +391,7 @@ export default function OrderDetail() {
         <TouchableOpacity style={styles.backBtn} onPress={() => router.back()} activeOpacity={0.7}>
           <Ionicons name="chevron-back" size={22} color={QuinckleColors.textPrimary} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle} numberOfLines={1}>{ref || session?.sessionRef || 'Session'}</Text>
+        <Text style={styles.headerTitle} numberOfLines={1}>{ref || (session && orderLabel(session)) || 'Order'}</Text>
         <View style={styles.btnPlaceholder} />
       </View>
 

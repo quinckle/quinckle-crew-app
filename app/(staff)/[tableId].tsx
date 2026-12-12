@@ -31,6 +31,7 @@ import { Skeleton } from '../../components/ui/Skeleton';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useResyncOnReturn } from '../../hooks/useResyncOnReturn';
 import { ServeRing, UndoButton, DimView } from '../../components/ui/ServeControls';
+import { orderLabel, shortOrderRef } from '@/services/orderRef';
 
 type ItemStatus = 'prep' | 'ready' | 'served';
 
@@ -200,12 +201,6 @@ function itemStatus(item: BillOrderItem, dualChannel: boolean): ItemStatus {
 function formatTime(iso: string): string {
   const d = new Date(iso);
   return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
-}
-
-function toSessionRef(sessionId: string | null | undefined): string {
-  const v = String(sessionId ?? '');
-  const tail = v.slice(-8).toUpperCase();
-  return `S-${tail || 'UNKNOWN'}`;
 }
 
 // Bills seen this app run, so re-opening a table paints at once (see the
@@ -1219,7 +1214,7 @@ export default function TableDetail() {
         buyerName,
         invoiceNumber,
         tableNumber: tablePrintLabel,
-        sessionRef: sessionRef || toSessionRef(sessionId),
+        sessionRef: sessionRef || null,
         items: invoiceItems,
         subtotal: sessionTotal,
         discount: discountTotal,
@@ -1517,9 +1512,9 @@ export default function TableDetail() {
     <BottomSheet visible={sessionInfoOpen} onClose={() => setSessionInfoOpen(false)} title="Session details">
       <View style={styles.sessionGroup}>
         <View style={styles.sessionInfoRow}>
-          <Text style={styles.sessionInfoLabel}>Ref</Text>
+          <Text style={styles.sessionInfoLabel}>{sessionInvoiceNumber ? 'Invoice no.' : 'Order no.'}</Text>
           <Text style={[styles.sessionInfoValue, styles.sessionRefMono]}>
-            {sessionRef || toSessionRef(sessionId)}
+            {orderLabel({ invoiceNumber: sessionInvoiceNumber, sessionRef }) ?? '—'}
           </Text>
         </View>
         {mergedFrom.length > 0 ? (
@@ -1529,7 +1524,11 @@ export default function TableDetail() {
               <Text style={styles.sessionInfoLabel}>Merged</Text>
               <Text style={[styles.sessionInfoValue, styles.sessionRefMono, { flexShrink: 1, textAlign: 'right' }]}>
                 {mergedFrom
-                  .map(m => `${m.session_ref}${m.table_number != null ? ` (T${String(m.table_number).padStart(2, '0')})` : ''}`)
+                  .map(m => {
+                    const ref = shortOrderRef(m.session_ref);
+                    const table = m.table_number != null ? `T${String(m.table_number).padStart(2, '0')}` : null;
+                    return ref && table ? `${ref} (${table})` : ref ?? table ?? 'Another bill';
+                  })
                   .join(', ')}
               </Text>
             </View>

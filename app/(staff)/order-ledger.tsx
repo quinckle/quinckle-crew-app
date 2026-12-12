@@ -19,6 +19,7 @@ import { QuinckleColors, Radius, Spacing, Typography } from '../../constants/Col
 import { BottomSheet } from '../../components/ui/BottomSheet';
 import { RangeCalendar } from '../../components/ui/RangeCalendar';
 import { isOffPremise, channelLabel, locationLabel as channelLocationLabel } from '../../constants/channel';
+import { orderLabel, shortOrderRef } from '@/services/orderRef';
 
 // ── Filter options (mirror the partner Order Ledger) ──────────────────────────
 const RANGES: { key: LedgerRange; label: string }[] = [
@@ -410,6 +411,8 @@ function SessionCard({ session, onPress }: { session: LedgerSession; onPress: ()
   const identifier = isTakeaway
     ? (session.pickupToken ?? 'TK')
     : session.tableNumber != null ? `T-${String(session.tableNumber).padStart(2, '0')}` : 'Walk-in';
+  // The token is already on the line below.
+  const rowRef = session.invoiceNumber || shortOrderRef(session.sessionRef);
   const timeStr =
     identifier + '  ·  ' +
     fmtTime(session.openedAt) +
@@ -423,7 +426,7 @@ function SessionCard({ session, onPress }: { session: LedgerSession; onPress: ()
         <View style={styles.sessionTopRow}>
           <Text style={styles.sessionRef}>
             {isTakeaway ? 'Takeaway' : 'Dine in'}
-            <Text style={styles.sessionShort}>{session.sessionRef ? `  ${session.sessionRef}` : ''}</Text>
+            <Text style={styles.sessionShort}>{rowRef ? `  ${rowRef}` : ''}</Text>
           </Text>
           {isCancelled && struckTotal > 0 ? (
             <Text style={styles.sessionAmountStruck}>{fmtMoney(struckTotal)}</Text>
@@ -556,7 +559,7 @@ export default function OrderLedger() {
   }, [loadingMore, loading, page, pages, fetchPage]);
 
   const openDetail = useCallback((s: LedgerSession) => {
-    router.push({ pathname: '/(staff)/order-detail', params: { id: s.id, ref: s.sessionRef ?? '' } });
+    router.push({ pathname: '/(staff)/order-detail', params: { id: s.id, ref: orderLabel(s) ?? '' } });
   }, []);
 
   // Picking a filter clears any active session-ref search so the filter applies.
@@ -603,7 +606,7 @@ export default function OrderLedger() {
           <Ionicons name="search" size={16} color={QuinckleColors.textTertiary} />
           <TextInput
             style={styles.searchInput}
-            placeholder="Search by session ref (e.g. S-AB12CD)"
+            placeholder="Invoice no., DI-14 or TK-23"
             placeholderTextColor={QuinckleColors.textTertiary}
             value={searchInput}
             onChangeText={setSearchInput}
