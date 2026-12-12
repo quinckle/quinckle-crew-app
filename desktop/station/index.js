@@ -111,7 +111,13 @@ function createStation({ dataDir, allowedHosts, log = console }) {
       setOnline(true);
       state.lastError = null;
       store.put('me', me);
-      if (!me.isStation) { stopServer(); return; }
+      if (!me.isStation) {
+        stopServer();
+        // No longer the station, but bills from its last outage may still be
+        // here. They go home whichever PC has the job now.
+        if (store.outboxSize() > 0) await upload();
+        return;
+      }
       ensureServer();
 
       await cloud('/api/crew/station/heartbeat', { method: 'POST', body: { lanAddress: lanAddress(), lanPort: PORT, lastOffline: store.get('lastOffline')?.value ?? null } });
@@ -149,7 +155,7 @@ function createStation({ dataDir, allowedHosts, log = console }) {
 
   /**
    * Upload the outbox in batches until it is empty or the cloud stops. The
-   * cloud applies each event once (by seq), so a batch cut off half way is
+   * cloud applies each event once (by its id), so a batch cut off half way is
    * simply sent again. Once everything is home, the offline ledger is done:
    * the next outage starts from a fresh copy of the cloud's open bills.
    */
@@ -163,7 +169,10 @@ function createStation({ dataDir, allowedHosts, log = console }) {
       if (res.stoppedAt != null || res.ackedSeq == null) break;
     }
     if (store.outboxSize() === 0 && store.get('ledger')) {
-      store.del('ledger');
+      store.tx(() => {
+        store.put('counters', store.get('ledger').value.counters);
+        store.del('ledger');
+      });
       nudged.sessions = true;
     }
   }

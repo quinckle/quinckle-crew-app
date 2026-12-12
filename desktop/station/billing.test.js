@@ -87,8 +87,8 @@ test('a full table offline: open, order, bill, pay, close', () => {
   assert.strictEqual(b.orders[0].items[1].modifiers_summary, 'Half');
 
   const inv = billing.finalizeInvoice({ sessionId: open.session_id, staff });
-  assert.strictEqual(inv.data.invoice_number, 'S1/2026-27/000001');
-  assert.strictEqual(billing.finalizeInvoice({ sessionId: open.session_id, staff }).data.invoice_number, 'S1/2026-27/000001');
+  assert.strictEqual(inv.data.invoice_number, 'S1/26-27/000001');
+  assert.strictEqual(billing.finalizeInvoice({ sessionId: open.session_id, staff }).data.invoice_number, 'S1/26-27/000001');
   assert.throws(() => billing.placeOrder({ sessionId: open.session_id, staff, items: [{ item_id: 'm1', qty: 1 }] }), /BILL_ALREADY_ISSUED/);
 
   assert.throws(() => billing.closeSession({ sessionId: open.session_id, staff }), /BILL_NOT_SETTLED/);
@@ -191,7 +191,7 @@ test('LAN routes: pass required, cloud first, then billing', async () => {
       session_id: sid, idempotency_key: 'k-http-002', card_reference: 'SLIP 0042', free_table: true,
       splits: [{ method: 'CARD', amount: due.body.data.totalAmount }],
     });
-    assert.strictEqual(pay.body.invoice_number, 'S1/2026-27/000001');
+    assert.strictEqual(pay.body.invoice_number, 'S1/26-27/000001');
     assert.strictEqual(pay.body.payment_method, 'card');
     assert.strictEqual((await call('GET', '/v1/tables')).body.tables.find((t) => t.table_id === 't1').status, 'available');
     const paid = store.pending().find((e) => e.type === 'payment_collected').payload;
@@ -218,4 +218,38 @@ test('after 10 days offline: no new tables, open bills still finish', () => {
   const due = billing.collectible(open.session_id).data.totalAmount;
   billing.collect({ sessionId: open.session_id, staff, idempotencyKey: 'k-limit-001', splits: [{ method: 'CASH', amount: due }] });
   billing.closeSession({ sessionId: open.session_id, staff });
+});
+
+test('the next outage carries on from the last bill number', () => {
+  const { store, billing, clock } = setup();
+  const billOne = () => {
+    const { session_id } = billing.openSession({ tableId: 't1', staff });
+    const { kot } = billing.placeOrder({ sessionId: session_id, staff, items: [{ item_id: 'm1', qty: 1 }] });
+    return [billing.finalizeInvoice({ sessionId: session_id, staff }).data, kot];
+  };
+  const [first, k1] = billOne();
+  assert.strictEqual(first.invoice_number, 'S1/26-27/000001');
+  assert.strictEqual(first.financial_year, '2026-27');
+  assert.ok(first.invoice_number.length <= 16);
+  // What the controller does once everything is uploaded.
+  store.tx(() => { store.put('counters', store.get('ledger').value.counters); store.del('ledger'); });
+  const [second, k2] = billOne();
+  assert.strictEqual(second.invoice_number, 'S1/26-27/000002');
+  assert.deepStrictEqual([k1, k2], ['S-1', 'S-2']);
+
+  // KOTs start over the next day, bills do not.
+  store.tx(() => { store.put('counters', store.get('ledger').value.counters); store.del('ledger'); });
+  clock.t = new Date('2026-12-12T09:00:00.000Z');
+  const [third, k3] = billOne();
+  assert.deepStrictEqual([third.invoice_number, k3], ['S1/26-27/000003', 'S-1']);
+});
+
+test('a reinstalled station starts after what the cloud has seen; a new series starts at 1', () => {
+  const { store, billing } = setup();
+  store.put('snapshot', { ...SNAPSHOT, lastBills: { '2026-27': 41 } });
+  const a = billing.openSession({ tableId: 't1', staff });
+  billing.placeOrder({ sessionId: a.session_id, staff, items: [{ item_id: 'm1', qty: 1 }] });
+  assert.strictEqual(billing.finalizeInvoice({ sessionId: a.session_id, staff }).data.invoice_number, 'S1/26-27/000042');
+  store.put('snapshot', { ...SNAPSHOT, billPrefix: 'S2', lastBills: {} });
+  assert.strictEqual(billing.finalizeInvoice({ sessionId: 'cloud_s1', staff }).data.invoice_number, 'S2/26-27/000001');
 });

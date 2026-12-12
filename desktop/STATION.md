@@ -62,9 +62,11 @@ and sent on reconnect).
 
 - Every record the station creates gets an id `st_<cuid>`; that id is also
   the idempotency key, so a re-sent upload never doubles anything.
-- **Bills**: the station has its own GST series, `<prefix>/<FY>/<n>`, e.g.
-  `S1/2026-27/000142`. The prefix is set when the PC is made the station. It
+- **Bills**: the station has its own GST series, `<prefix>/<YY-YY>/<n>`, e.g.
+  `S1/26-27/000142` (GST allows 16 characters, so the prefix is 3 at most). It
   never collides with the cloud's `INV/…` series (GST allows several series).
+  The count survives uploads and restarts. A different PC always gets a new
+  prefix (S1 → S2), because the old one may have printed bills we never saw.
 - **KOTs**: offline KOTs are numbered `S-1, S-2…` per day, so they never
   repeat a number the cloud gives a QR order meanwhile.
 

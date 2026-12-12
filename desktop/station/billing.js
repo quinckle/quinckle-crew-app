@@ -66,7 +66,34 @@ function createBilling(store, { now = () => new Date(), offlineSince = () => nul
   };
 
   function ledger() {
-    return store.get('ledger')?.value ?? { sessions: {}, counters: {}, imported: {}, applied: {} };
+    // Counters outlive the ledger, which is cleared after every upload: the
+    // next outage carries on from the last number, never from 1.
+    return store.get('ledger')?.value ?? { sessions: {}, counters: store.get('counters')?.value ?? {}, imported: {}, applied: {} };
+  }
+
+  /**
+   * The next bill number in this PC's own series, e.g. S1/26-27/000142 (GST
+   * allows 16 characters). Starts after the highest the cloud has seen, so a
+   * reinstalled app does not repeat one.
+   */
+  function issueNumber(l, s) {
+    const d = now();
+    const fy = financialYear(d);
+    const { billPrefix, lastBills } = snapshot();
+    const key = `bill:${billPrefix}:${fy}`;
+    l.counters[key] = Math.max(l.counters[key] ?? 0, lastBills?.[fy] ?? 0) + 1;
+    s.invoiceNumber = `${billPrefix}/${fy.slice(2)}/${String(l.counters[key]).padStart(6, '0')}`;
+    s.invoiceFinancialYear = fy;
+    s.invoiceIssuedAt = d.toISOString();
+  }
+
+  /** Offline KOTs count per day: S-1, S-2… */
+  function nextKot(l) {
+    const d = now();
+    const key = `kot:${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+    for (const k of Object.keys(l.counters)) if (k.startsWith('kot') && k !== key) delete l.counters[k];
+    l.counters[key] = (l.counters[key] ?? 0) + 1;
+    return `S-${l.counters[key]}`;
   }
 
   /**
@@ -344,10 +371,9 @@ function createBilling(store, { now = () => new Date(), offlineSince = () => nul
     if (s.invoiceNumber) throw new BillingError('BILL_ALREADY_ISSUED', 409);
     const menu = menuIndex();
     const lines = items.map((line) => priceLine(menu, line));
-    l.counters.kot = (l.counters.kot ?? 0) + 1;
     const order = {
       id: stId(),
-      kot: `S-${l.counters.kot}`,
+      kot: nextKot(l),
       placedAt: now().toISOString(),
       placedBy: staff.name ?? null,
       placedById: staff.id,
@@ -366,16 +392,11 @@ function createBilling(store, { now = () => new Date(), offlineSince = () => nul
     const s = getSession(l, sessionId);
     if (!s.orders.some((o) => o.items.length > 0)) throw new BillingError('EMPTY_BILL', 409);
     if (!s.invoiceNumber) {
-      const d = now();
-      const fy = financialYear(d);
-      const key = `bill:${fy}`;
-      l.counters[key] = (l.counters[key] ?? 0) + 1;
-      s.invoiceNumber = `${snapshot().billPrefix}/${fy}/${String(l.counters[key]).padStart(6, '0')}`;
-      s.invoiceIssuedAt = d.toISOString();
+      issueNumber(l, s);
       const p = priceSession(s);
-      commit(l, 'bill_issued', { sessionId: s.id, invoiceNumber: s.invoiceNumber, financialYear: fy, issuedAt: s.invoiceIssuedAt, total: p.total, staffId: staff.id });
+      commit(l, 'bill_issued', { sessionId: s.id, invoiceNumber: s.invoiceNumber, financialYear: s.invoiceFinancialYear, issuedAt: s.invoiceIssuedAt, total: p.total, staffId: staff.id });
     }
-    return { success: true, data: { invoice_number: s.invoiceNumber, financial_year: s.invoiceNumber.split('/')[1], issued_at: s.invoiceIssuedAt } };
+    return { success: true, data: { invoice_number: s.invoiceNumber, financial_year: s.invoiceFinancialYear ?? financialYear(new Date(s.invoiceIssuedAt ?? now())), issued_at: s.invoiceIssuedAt } };
   }
 
   /**
@@ -406,14 +427,7 @@ function createBilling(store, { now = () => new Date(), offlineSince = () => nul
     if (sum !== due) throw new BillingError('AMOUNT_MISMATCH', 409);
 
     // Paying gives the bill its number if printing did not already.
-    if (!s.invoiceNumber) {
-      const d = now();
-      const fy = financialYear(d);
-      const key = `bill:${fy}`;
-      l.counters[key] = (l.counters[key] ?? 0) + 1;
-      s.invoiceNumber = `${snapshot().billPrefix}/${fy}/${String(l.counters[key]).padStart(6, '0')}`;
-      s.invoiceIssuedAt = d.toISOString();
-    }
+    if (!s.invoiceNumber) issueNumber(l, s);
     const at = now().toISOString();
     const made = splits.map((sp) => ({
       id: stId(),
