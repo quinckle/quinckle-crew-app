@@ -50,6 +50,7 @@ import {
   prepOf, directionsUrl, PrepChip, EmptyState,
 } from './shared';
 import { PickupSegmented } from '../ui/pickup';
+import { shortOrderRef } from '@/services/orderRef';
 
 type BoardTab = 'LIVE' | 'CASH' | 'DONE';
 
@@ -403,7 +404,7 @@ function DeliveryCard({ order, onPress }: { order: DeliveryOrder; onPress: () =>
     <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.75}>
       <View style={styles.cardTop}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
-          <Text style={styles.token}>{order.order_token ?? order.session_ref ?? '—'}</Text>
+          <Text style={styles.token}>{shortOrderRef(order.session_ref, order.order_token) ?? '—'}</Text>
           <View style={[styles.pill, { backgroundColor: meta.soft, borderColor: meta.border }]}>
             <Text style={[styles.pillText, { color: meta.color }]}>{meta.label}</Text>
           </View>

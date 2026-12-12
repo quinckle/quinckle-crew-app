@@ -11,6 +11,7 @@
 
 import { profileFromWidth, type PaperProfile } from './paperProfile';
 import { isOffPremise, channelLabel } from '../constants/channel';
+import { shortOrderRef } from './orderRef';
 
 export interface KotItem {
   name: string;
@@ -98,12 +99,6 @@ function formatTime(iso: string): string {
   } catch {
     return '--:--';
   }
-}
-
-function toSessionRef(sessionId: string | null | undefined): string {
-  const v = String(sessionId ?? '');
-  const tail = v.slice(-8).toUpperCase();
-  return `S-${tail || 'UNKNOWN'}`;
 }
 
 // ── buildKotText ───────────────────────────────────────────────────────────────
@@ -220,7 +215,7 @@ export function buildKotText(order: KotOrder, paper: PaperProfile | number = 58)
   if (order.restaurantName?.trim()) {
     for (const ln of wrapText(order.restaurantName.trim(), W)) lines.push(`[C]${ln}`);
   }
-  const ref = order.sessionRef || (order.sessionId ? toSessionRef(order.sessionId) : '');
+  const ref = shortOrderRef(order.sessionRef);
   if (ref) lines.push(`[C]${ref}`);
 
   // Blank lines + cut
