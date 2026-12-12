@@ -9,6 +9,7 @@ import { initPrinter } from '@/services/printer';
 import { registerPrintSinkRunner, watchPrintSinkLifecycle } from '@/services/printSink';
 import { watchForOtaUpdates } from '@/services/otaUpdate';
 import { OtaUpdateOverlay } from '@/components/ui/OtaUpdateOverlay';
+import { AnniversarySheet } from '@/components/ui/AnniversarySheet';
 import { isSpokenNewOrderNotification } from '@/services/voiceAlerts';
 import { alertsMuted } from '@/stores/offShift';
 import { installCrashReporting, setCrashRoute } from '@/services/crashReport';
@@ -95,6 +96,8 @@ export default function RootLayout() {
         />
         {/* "Updating Quinckle Crew" while a pushed update installs, instead of a blank reload. */}
         <OtaUpdateOverlay />
+        {/* Quinckle's 1st anniversary, once per device, 13–23 Dec 2026 */}
+        <AnniversarySheet />
       </AuthProvider>
     </GestureHandlerRootView>
   );
