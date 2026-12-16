@@ -58,6 +58,7 @@ import { BottomSheet } from '../../components/ui/BottomSheet';
 import { CartReviewSheet, type CartLine } from '../../components/ui/CartReviewSheet';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { readCache, writeCache, cacheKeys } from '../../services/dataCache';
+import { areaForTable } from '../../services/tableAreas';
 import { useTableSessionStart, waitForTableSession, retryTableSession, startTableSession } from '../../services/tableSessionStart';
 import { useTakeawaySessionStart, waitForTakeawaySession, retryTakeawaySession, startTakeawaySession } from '../../services/takeawaySessionStart';
 import { GuestSheet } from '../../components/ui/GuestSheet';
@@ -587,6 +588,12 @@ export default function OrderMenuScreen() {
     // off-premise channels use their own, so a delivery order gets exactly the
     // items the owner marked deliverable.
     const menuChannel = isTakeaway ? channel : 'CREW';
+    // Dine-in: the table's area may sell from its own menu set. The cache is
+    // per area (per table only when the area isn't known yet).
+    const areaId = isTakeaway ? null : areaForTable(tableDbId);
+    const place = isTakeaway ? undefined
+      : areaId ? { area: areaId } : areaId === null ? undefined : tableDbId ? { table: tableDbId } : undefined;
+    const cacheSlot = place?.area ? `${menuChannel}:area:${place.area}` : place?.table ? `${menuChannel}:table:${place.table}` : menuChannel;
     let cancelled = false;
     let freshLanded = false;
 
@@ -600,7 +607,7 @@ export default function OrderMenuScreen() {
     };
 
     setIsMenuLoading(true);
-    readCache<any[]>(cacheKeys.crewOrderMenu(rid, menuChannel)).then(cats => {
+    readCache<any[]>(cacheKeys.crewOrderMenu(rid, cacheSlot)).then(cats => {
       if (!cancelled && !freshLanded && cats?.length) applyMenu(cats);
     });
 
@@ -608,10 +615,10 @@ export default function OrderMenuScreen() {
     // that diners never see but staff can add to a bill.
     // Takeaway sessions get the TAKEAWAY menu so per-channel availability is
     // respected (CREW-only special charges stay dine-in).
-    restaurantApi.getMenu(rid, menuChannel)
+    restaurantApi.getMenu(rid, menuChannel, place)
       .then(res => {
         const cats: any[] = (res as any)?.data ?? [];
-        writeCache(cacheKeys.crewOrderMenu(rid, menuChannel), cats);
+        writeCache(cacheKeys.crewOrderMenu(rid, cacheSlot), cats);
         if (cancelled) return;
         freshLanded = true;
         applyMenu(cats);
@@ -619,7 +626,7 @@ export default function OrderMenuScreen() {
       .catch(() => { if (!cancelled) setIsMenuLoading(false); });
 
     return () => { cancelled = true; };
-  }, [staffInfo?.restaurantId, isTakeaway, channel]);
+  }, [staffInfo?.restaurantId, isTakeaway, channel, tableDbId]);
 
   // Offers are keyed on the session too (what the table already owes counts
   // towards a threshold). Separate from the menu so a session that lands in the
