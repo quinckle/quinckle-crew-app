@@ -25,6 +25,7 @@ import { Audio } from 'expo-av';
 import { crewTables, crewSessions, crewOrders, crewPayments, crewMenu, crewDelivery, restaurantApi, printerApi, loyaltyApi, type ClosedSessionInfo } from '../../services/api';
 import { subscribeChannel, watchConnection } from '../../services/realtime';
 import { invalidateCache, writeCache, cacheKeys } from '../../services/dataCache';
+import { setTableAreas } from '../../services/tableAreas';
 import { startTableSession, isTableSessionStarting } from '../../services/tableSessionStart';
 import { startTakeawaySession } from '../../services/takeawaySessionStart';
 import { SuccessToast } from '../../components/ui/SuccessToast';
@@ -164,6 +165,12 @@ type Table = {
   zoneId?: string | null;
   zoneName?: string | null;
   zoneSortOrder?: number | null;
+  // Area (Rooftop, Main hall) above zones: its own menu set, printers and
+  // bill numbers. displayName ("Sky 1") replaces T05 on the card when set.
+  areaId?: string | null;
+  areaName?: string | null;
+  areaSortOrder?: number | null;
+  displayName?: string | null;
 };
 
 type TableGroup = {
@@ -1020,7 +1027,8 @@ export default function StaffDashboard() {
     const matchesFilter = activeFilter === 'all' || table.status === activeFilter;
     const query = searchText.trim().toLowerCase();
     const matchesSearch =
-      !query || String(table.number).includes(query) || (table.location && table.location.toLowerCase().includes(query));
+      !query || String(table.number).includes(query) || (table.location && table.location.toLowerCase().includes(query))
+      || (!!table.displayName && table.displayName.toLowerCase().includes(query)) || (!!table.areaName && table.areaName.toLowerCase().includes(query));
     return matchesFilter && matchesSearch;
   }), [tables, activeFilter, searchText]);
 
@@ -1037,19 +1045,28 @@ export default function StaffDashboard() {
    * column of bare headers behind.
    */
   const zoneSections = useMemo(() => {
-    const hasZones = filteredTables.some((t) => !!t.zoneId);
+    const hasZones = filteredTables.some((t) => !!t.zoneId || !!t.areaId);
     if (!hasZones) return [{ key: 'all', name: null as string | null, tables: filteredTables }];
 
-    const byZone = new Map<string, { name: string; sortOrder: number; tables: Table[] }>();
+    // One section per area + zone: "Rooftop · Deck", or just "Rooftop" for
+    // its tables outside a zone. Areas first in the owner's order, then zones.
+    const byZone = new Map<string, { name: string; areaSort: number; areaName: string; zoneSort: number; tables: Table[] }>();
     const unassigned: Table[] = [];
 
     for (const t of filteredTables) {
-      if (!t.zoneId) { unassigned.push(t); continue; }
-      const existing = byZone.get(t.zoneId);
+      if (!t.zoneId && !t.areaId) { unassigned.push(t); continue; }
+      const key = `${t.areaId ?? ''}|${t.zoneId ?? ''}`;
+      const existing = byZone.get(key);
       if (existing) existing.tables.push(t);
-      else byZone.set(t.zoneId, {
-        name: t.zoneName ?? 'Zone',
-        sortOrder: t.zoneSortOrder ?? 0,
+      else byZone.set(key, {
+        name: t.areaName
+          ? (t.zoneId ? `${t.areaName} · ${t.zoneName ?? 'Zone'}` : t.areaName)
+          : (t.zoneName ?? 'Zone'),
+        // Zones outside any area come after the areas.
+        areaSort: t.areaId ? (t.areaSortOrder ?? 0) : Number.MAX_SAFE_INTEGER,
+        areaName: t.areaName ?? '',
+        // An area's own tables (no zone) lead its zones.
+        zoneSort: t.zoneId ? (t.zoneSortOrder ?? 0) : -1,
         tables: [t],
       });
     }
@@ -1057,7 +1074,8 @@ export default function StaffDashboard() {
     const sections = [...byZone.entries()]
       // sortOrder is the partner's chosen order; name breaks ties so the
       // grid never reshuffles between refreshes.
-      .sort((a, b) => a[1].sortOrder - b[1].sortOrder || a[1].name.localeCompare(b[1].name))
+      .sort((a, b) => a[1].areaSort - b[1].areaSort || a[1].areaName.localeCompare(b[1].areaName)
+        || a[1].zoneSort - b[1].zoneSort || a[1].name.localeCompare(b[1].name))
       .map(([id, z]) => ({ key: id, name: z.name as string | null, tables: z.tables }));
 
     if (unassigned.length > 0) {
@@ -1115,6 +1133,10 @@ export default function StaffDashboard() {
           zoneId: t.zone_id ?? null,
           zoneName: t.zone_name ?? null,
           zoneSortOrder: typeof t.zone_sort_order === 'number' ? t.zone_sort_order : null,
+          areaId: t.area_id ?? null,
+          areaName: t.area_name ?? null,
+          areaSortOrder: typeof t.area_sort_order === 'number' ? t.area_sort_order : null,
+          displayName: t.display_name ?? null,
           // `location` is what the search box already matches on, so pointing
           // it at the zone name makes "rooftop" a working search term for free.
           location: t.zone_name ?? undefined,
@@ -1132,6 +1154,7 @@ export default function StaffDashboard() {
         };
       });
       apiTables.sort((a: Table, b: Table) => a.number - b.number);
+      setTableAreas(apiTables);
       setTables(apiTables);
     } catch (e) {
       console.error('[tables] loadTables error:', e);
@@ -2021,6 +2044,24 @@ export default function StaffDashboard() {
     });
   }, [staffInfo?.restaurantId]);
 
+  // Each area's menu set too, so a Rooftop table opens on Bar menu instantly.
+  const areaIdsKey = useMemo(
+    () => [...new Set(tables.map((t) => t.areaId).filter(Boolean) as string[])].sort().join(','),
+    [tables],
+  );
+  useEffect(() => {
+    const rid = staffInfo?.restaurantId;
+    if (!rid || !areaIdsKey) return;
+    for (const area of areaIdsKey.split(',')) {
+      restaurantApi.getMenu(rid, 'CREW', { area })
+        .then((res) => {
+          const cats = (res as any)?.data;
+          if (Array.isArray(cats)) writeCache(cacheKeys.crewOrderMenu(rid, `CREW:area:${area}`), cats);
+        })
+        .catch(() => {});
+    }
+  }, [staffInfo?.restaurantId, areaIdsKey]);
+
   // '+' opens the order menu at once, like a free table: the session is created
   // in the background (services/takeawaySessionStart.ts) and the menu picks it
   // up when it lands. No name/phone prompt — the menu's Customer button has it.
@@ -2551,7 +2592,7 @@ export default function StaffDashboard() {
                         <View style={styles.tableCard}>
                           <View style={styles.cardHeader}>
                             <View>
-                              <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.tableTitle}>T{String(item.number).padStart(2, '0')}</Text>
+                              <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.tableTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{item.displayName || `T${String(item.number).padStart(2, '0')}`}</Text>
                               {/* Occupied: seats sit under the number — the top-right corner is the timer notch. */}
                               {isOccupied && (
                                 <View style={styles.seatsRowUnder}>

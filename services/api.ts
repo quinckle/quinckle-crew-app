@@ -1910,8 +1910,17 @@ export const restaurantApi = {
   // `channel` scopes the menu. Pass 'CREW' from the order screen to include
   // crew-only special charges (birthday fees etc.) alongside the dine-in menu.
   // Omit for the default DINE_IN diner view.
-  getMenu: (restaurantId: string, channel?: 'DINE_IN' | 'TAKEAWAY' | 'CREW' | 'DELIVERY') =>
-    request<{ success: true; data: MenuCategory[] }>('GET', `/api/v1/dine/menu/${restaurantId}${channel ? `?channel=${channel}` : ''}`),
+  //
+  // `place` picks a dine-in table's menu set: `area` (its area id) or `table`
+  // (its id, when the area isn't known here; the server looks it up).
+  getMenu: (restaurantId: string, channel?: 'DINE_IN' | 'TAKEAWAY' | 'CREW' | 'DELIVERY', place?: { area?: string; table?: string }) => {
+    const q = new URLSearchParams();
+    if (channel) q.set('channel', channel);
+    if (place?.area) q.set('area', place.area);
+    else if (place?.table) q.set('table', place.table);
+    const qs = q.toString();
+    return request<{ success: true; data: MenuCategory[] }>('GET', `/api/v1/dine/menu/${restaurantId}${qs ? `?${qs}` : ''}`);
+  },
 
   // Branding includes everything the Collection Sheet needs to render the
   // partner's UPI QR + display name when the staff picks "UPI" for a split.
