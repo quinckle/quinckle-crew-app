@@ -41,6 +41,11 @@ export default function Index() {
   useEffect(() => {
     if (!isReady || hasRedirected.current) return;
     hasRedirected.current = true;
+    // A Kitchen device belongs to the kitchen: straight to the queue, no PIN.
+    if (device?.kind === 'KITCHEN') {
+      router.replace('/kitchen');
+      return;
+    }
     // A paired venue device opens on its lock screen (staff list + PIN) when
     // nobody is signed in or it was locked for the next person.
     if (device && (role === null || locked)) {

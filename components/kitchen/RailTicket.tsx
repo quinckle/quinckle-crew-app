@@ -1,0 +1,167 @@
+/**
+ * One order on the kitchen rail. The table number is the biggest thing on it so
+ * it reads from across the kitchen. In Dual channel the cook ticks each item;
+ * in Simple it is read-only and leaves when the waiter serves.
+ */
+import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
+import React, { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { QuinckleColors as C, Radius, Spacing } from '../../constants/Colors';
+import { locationLabel } from '../../constants/channel';
+import type { KitchenTicket, KitchenTicketItem } from '../../services/api';
+
+const WARN_S = 5 * 60;
+const LATE_S = 8 * 60;
+
+export const isReady = (t: KitchenTicket) => t.items.length > 0 && t.items.every((i) => i.item_status === 'done');
+
+function Timer({ since }: { since: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const s = Math.max(0, Math.floor((now - new Date(since).getTime()) / 1000));
+  const text = s < 3600
+    ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+    : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+  const color = s >= LATE_S ? C.danger : s >= WARN_S ? C.warning : C.textSecondary;
+  return (
+    <View style={st.timer}>
+      <View style={[st.timerDot, { backgroundColor: color }]} />
+      <Text style={[st.timerText, { color }]}>{text}</Text>
+    </View>
+  );
+}
+
+function Item({ item, onToggle }: { item: KitchenTicketItem; onToggle?: () => void }) {
+  const done = !!onToggle && item.item_status === 'done';
+  const detail = [item.modifiers_summary, item.note].filter(Boolean).join(' · ');
+  const body = (
+    <>
+      {onToggle ? (
+        <View style={[st.tick, done && st.tickOn]}>
+          {done && <Ionicons name="checkmark" size={18} color={C.background} />}
+        </View>
+      ) : <View style={st.bullet} />}
+      <Text style={[st.qty, done && st.faded]}>{item.qty}×</Text>
+      <View style={st.itemText}>
+        <Text style={[st.itemName, done && st.itemDone]}>{item.name}</Text>
+        {!!detail && <Text style={st.itemDetail}>{detail}</Text>}
+      </View>
+    </>
+  );
+  if (!onToggle) return <View style={st.item}>{body}</View>;
+  return (
+    <TouchableOpacity
+      style={st.item}
+      activeOpacity={0.6}
+      onPress={() => { void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); onToggle(); }}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: done }}
+      accessibilityLabel={`${item.qty} ${item.name}`}
+    >
+      {body}
+    </TouchableOpacity>
+  );
+}
+
+export function RailTicket({ ticket, number, tickable, finished, maxHeight, onToggleItem, onMarkAll }: {
+  ticket: KitchenTicket;
+  number: number;
+  /** Dual channel and still open: items can be ticked. */
+  tickable: boolean;
+  /** On the Completed tab. */
+  finished?: boolean;
+  /** Rail: long orders scroll inside the ticket. Unset on a phone's single column. */
+  maxHeight?: number;
+  onToggleItem: (itemId: string, next: 'done' | 'pending') => void;
+  onMarkAll: () => void;
+}) {
+  const ready = tickable && isReady(ticket);
+  const doneCount = ticket.items.filter((i) => i.item_status === 'done').length;
+  const items = ticket.items.map((i) => (
+    <Item
+      key={i.item_id}
+      item={i}
+      onToggle={tickable ? () => onToggleItem(i.item_id, i.item_status === 'done' ? 'pending' : 'done') : undefined}
+    />
+  ));
+  return (
+    <View style={[st.ticket, ready && st.ticketReady, maxHeight ? { maxHeight } : null]}>
+      <View style={st.head}>
+        <View style={st.headText}>
+          <Text style={st.table} numberOfLines={1} adjustsFontSizeToFit>
+            {locationLabel(ticket.channel, { token: ticket.pickup_token, tableNumber: ticket.table_number })}
+          </Text>
+          <Text style={st.order}>
+            {finished ? '' : `Order #${number} · `}{ticket.items.length} {ticket.items.length === 1 ? 'item' : 'items'}
+          </Text>
+        </View>
+        {finished ? <Text style={st.served}>Served</Text> : <Timer since={ticket.placed_at} />}
+      </View>
+
+      {tickable ? (
+        <View style={st.progress}>
+          <View style={[st.progressFill, { width: `${(doneCount / Math.max(1, ticket.items.length)) * 100}%` }]} />
+        </View>
+      ) : <View style={st.gap} />}
+
+      {maxHeight
+        ? <ScrollView style={st.scroll} showsVerticalScrollIndicator={false} nestedScrollEnabled>{items}</ScrollView>
+        : items}
+
+      {tickable && (
+        // Greyed once everything is ready, not removed, so nothing jumps.
+        <TouchableOpacity
+          style={[st.cta, ready && st.ctaOff]}
+          disabled={ready}
+          activeOpacity={0.85}
+          onPress={() => { void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); onMarkAll(); }}
+          accessibilityRole="button"
+        >
+          <Ionicons name="checkmark-done" size={19} color={ready ? C.success : '#FFFFFF'} />
+          <Text style={[st.ctaText, ready && st.ctaTextOff]}>{ready ? 'Ready, waiter told' : 'Mark all ready'}</Text>
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+}
+
+const st = StyleSheet.create({
+  ticket: {
+    backgroundColor: C.surface, borderWidth: 1, borderColor: C.border, borderRadius: 18,
+    paddingHorizontal: 18, paddingTop: 18, paddingBottom: Spacing.lg,
+  },
+  ticketReady: { borderColor: C.successBorder },
+  head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: Spacing.md },
+  headText: { flex: 1 },
+  table: { color: C.textPrimary, fontSize: 30, lineHeight: 34, fontWeight: '800', letterSpacing: -1 },
+  order: { color: C.textTertiary, fontSize: 12, marginTop: 3 },
+  timer: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 8 },
+  timerDot: { width: 8, height: 8, borderRadius: 4 },
+  timerText: { fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  served: { color: C.textTertiary, fontSize: 13, fontWeight: '600', paddingTop: 9 },
+  progress: { height: 3, borderRadius: 2, backgroundColor: C.border, overflow: 'hidden', marginTop: 14, marginBottom: Spacing.sm },
+  progressFill: { height: '100%', backgroundColor: C.success },
+  gap: { height: Spacing.lg },
+  scroll: { flexShrink: 1, flexGrow: 0 },
+  item: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, minHeight: 48, paddingVertical: 6 },
+  tick: { width: 28, height: 28, borderRadius: 14, borderWidth: 2, borderColor: C.borderStrong, alignItems: 'center', justifyContent: 'center' },
+  tickOn: { backgroundColor: C.success, borderColor: C.success },
+  bullet: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.textMuted, marginHorizontal: 3 },
+  qty: { color: C.textPrimary, fontSize: 17, fontWeight: '800', minWidth: 30, fontVariant: ['tabular-nums'] },
+  faded: { color: C.textTertiary },
+  itemText: { flex: 1 },
+  itemName: { color: C.textPrimary, fontSize: 17, lineHeight: 22, fontWeight: '600' },
+  itemDone: { color: C.textTertiary, textDecorationLine: 'line-through' },
+  itemDetail: { color: C.textSecondary, fontSize: 13, marginTop: 1 },
+  cta: {
+    height: 48, borderRadius: Radius.md, backgroundColor: C.primary, marginTop: Spacing.md,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.sm,
+  },
+  ctaOff: { backgroundColor: C.surfaceElevated, borderWidth: 1, borderColor: C.border },
+  ctaText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  ctaTextOff: { color: C.textTertiary },
+});

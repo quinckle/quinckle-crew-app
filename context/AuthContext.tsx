@@ -185,7 +185,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           setVenue(savedDevice.venue);
           setDeviceToken(savedDevice.token);
           // A shared device always comes back to its lock screen after a restart.
-          setLocked(savedDevice.locked || (savedDevice.device.kind !== 'PERSONAL' && !saved?.crewToken));
+          setLocked(savedDevice.device.kind !== 'KITCHEN'
+            && (savedDevice.locked || (savedDevice.device.kind !== 'PERSONAL' && !saved?.crewToken)));
+          // A Kitchen device has no person: drop a sign-in left from an older app version.
+          if (savedDevice.device.kind === 'KITCHEN') { void clearPersisted(); return; }
         }
         if (!saved?.crewToken || !saved.role) return;
         setRole(saved.role);
@@ -273,14 +276,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     setDevice(d);
     setVenue(v);
     live.current = { ...live.current, device: d, venue: v, deviceToken: token };
-    if (opts?.goToLock !== false) router.replace('/lock');
+    if (opts?.goToLock !== false) router.replace(d.kind === 'KITCHEN' ? '/kitchen' : '/lock');
   };
 
   // Shared devices only: show the staff list, keep the session alive underneath
   // so the background print sink and realtime keep working until the next
   // person signs in (their sign-in replaces this session on the server).
   const lock = () => {
-    if (!live.current.device || live.current.device.kind === 'PERSONAL') return;
+    const kind = live.current.device?.kind;
+    if (!kind || kind === 'PERSONAL' || kind === 'KITCHEN') return;
     setLocked(true);
     void AsyncStorage.setItem(LOCKED_KEY, '1').catch(() => {});
     router.replace('/lock');
@@ -384,6 +388,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       const { device: d, venue: v, staffInfo: s } = live.current;
       if (code === 'DEVICE_REVOKED') {
         forgetDevice(`This device was removed from ${v?.name ?? 'the venue'}.`);
+      } else if (d?.kind === 'KITCHEN') {
+        return; // its pass ran out; the kitchen screen asks for a new one itself
       } else if (code === 'SIGNED_OUT' && d) {
         setAuthNotice('You were signed out of this device.');
         endSession('/lock');

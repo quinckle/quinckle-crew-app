@@ -69,6 +69,7 @@ export default function LockScreen() {
 
   useEffect(() => {
     if (!device) router.replace('/login');
+    else if (device.kind === 'KITCHEN') router.replace('/kitchen');
   }, [device]);
 
   const choose = (s: LockScreenStaff) => {
