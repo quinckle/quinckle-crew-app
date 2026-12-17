@@ -1,7 +1,9 @@
 import React, { useCallback, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Modal, RefreshControl, StyleSheet, Text, TouchableOpacity, View,
+  FlatList, Modal, RefreshControl, StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
+import { Spinner } from '@/components/ui/Spinner';
 import { Stack, useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -151,7 +153,7 @@ export default function OutstandingScreen() {
       </View>
 
       {loading ? (
-        <View style={s.center}><ActivityIndicator color={QuinckleColors.primary} /></View>
+        <View style={s.center}><LogoLoader label="Loading unpaid bills" /></View>
       ) : (
         <FlatList
           data={groups}
@@ -197,7 +199,7 @@ export default function OutstandingScreen() {
                 onPress={submitWaive}
                 disabled={!isReasonComplete(waiveCode, waiveReason) || waiving}
               >
-                {waiving ? <ActivityIndicator color="#fff" size="small" /> : <Text style={s.confirmBtnText}>Waive</Text>}
+                {waiving ? <Spinner color="#fff" size="small" /> : <Text style={s.confirmBtnText}>Waive</Text>}
               </TouchableOpacity>
             </View>
           </View>

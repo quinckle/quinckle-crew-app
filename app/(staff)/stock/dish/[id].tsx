@@ -12,7 +12,8 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -107,7 +108,7 @@ export default function RecipeScreen() {
   };
 
   if (loading) {
-    return <View style={[s.container, s.center, { paddingTop: insets.top }]}><ActivityIndicator color={C.primary} /></View>;
+    return <View style={[s.container, s.center, { paddingTop: insets.top }]}><LogoLoader label="Loading this dish" /></View>;
   }
 
   if (failed) {

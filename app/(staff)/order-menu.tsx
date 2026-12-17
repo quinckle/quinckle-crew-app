@@ -16,7 +16,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Animated,
   FlatList,
   KeyboardAvoidingView,
@@ -32,6 +31,8 @@ import {
   UIManager,
   View,
 } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
+import { Spinner } from '@/components/ui/Spinner';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
@@ -1505,7 +1506,7 @@ export default function OrderMenuScreen() {
               accessibilityLabel="Adjust bill"
             >
               {adjustBusy
-                ? <ActivityIndicator size="small" color={QuinckleColors.primary} />
+                ? <Spinner size="small" color={QuinckleColors.primary} />
                 : <Ionicons name="options" size={18} color={QuinckleColors.primary} />}
             </TouchableOpacity>
             <TouchableOpacity
@@ -1540,7 +1541,7 @@ export default function OrderMenuScreen() {
           activeOpacity={0.85}
         >
           {coSubmitting
-            ? <ActivityIndicator size="small" color="#fff" />
+            ? <Spinner size="small" color="#fff" />
             : <Text style={styles.placeBtnText}>
                 {isTakeaway && paymentMethod !== 'PENDING' ? 'Place & Collect' : 'Place Order'}
               </Text>}
@@ -1739,7 +1740,7 @@ export default function OrderMenuScreen() {
               keyboardVerticalOffset={0}
             >
               {isMenuLoading ? (
-                <ActivityIndicator size="large" color={QuinckleColors.primary} style={{ marginTop: Spacing.huge }} />
+                <LogoLoader label="Loading the menu" style={{ marginTop: Spacing.huge }} />
               ) : filteredItems.length === 0 ? (
                 emptyJsx
               ) : (

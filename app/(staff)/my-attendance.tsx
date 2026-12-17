@@ -13,7 +13,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -21,6 +20,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
+import { LogoLoader } from '@/components/ui/LogoLoader';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
@@ -235,7 +236,7 @@ export default function MyAttendanceScreen() {
       </View>
 
       {firstLoad ? (
-        <View style={styles.center}><ActivityIndicator color={QuinckleColors.primary} /></View>
+        <View style={styles.center}><LogoLoader label="Loading your attendance" /></View>
       ) : !enabled ? (
         <View style={styles.center}>
           <Ionicons name="calendar-outline" size={36} color={QuinckleColors.textTertiary} />
@@ -275,7 +276,7 @@ export default function MyAttendanceScreen() {
             <View style={styles.calHead}>
               <Text style={styles.calTitle}>{MONTHS[month.m0]} {month.y}</Text>
               <View style={styles.navRow}>
-                {monthQ.loading && <ActivityIndicator size="small" color={QuinckleColors.textTertiary} style={{ marginRight: 6 }} />}
+                {monthQ.loading && <Spinner size="small" color={QuinckleColors.textTertiary} style={{ marginRight: 6 }} />}
                 <TouchableOpacity
                   style={styles.navBtn}
                   onPress={() => setMonth(m => (m.m0 === 0 ? { y: m.y - 1, m0: 11 } : { y: m.y, m0: m.m0 - 1 }))}
@@ -418,7 +419,7 @@ function SummaryCard({ rangeKind, rangeLabel, customLabel, data, loading, todayO
       </View>
       <View style={styles.sumRangeRow}>
         <Text style={styles.label}>{rangeLabel.toUpperCase()}</Text>
-        {loading && <ActivityIndicator size="small" color={QuinckleColors.textTertiary} />}
+        {loading && <Spinner size="small" color={QuinckleColors.textTertiary} />}
       </View>
 
       <View style={styles.ringRow}>

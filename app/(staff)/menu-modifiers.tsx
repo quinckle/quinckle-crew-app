@@ -7,10 +7,11 @@ import {
   TouchableOpacity,
   TextInput,
   Image,
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
+import { Spinner } from '@/components/ui/Spinner';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -319,7 +320,7 @@ function ModifierGroupsScreen() {
           contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + Spacing.huge }]}
         >
           {loading ? (
-            <ActivityIndicator size="small" color={QuinckleColors.primary} style={{ marginTop: Spacing.xxl }} />
+            <LogoLoader label="Loading add-ons" style={{ marginTop: Spacing.xxl }} />
           ) : groups.length === 0 ? (
             <View style={styles.emptyState}>
               <Ionicons name="options-outline" size={32} color={QuinckleColors.textMuted} />
@@ -501,7 +502,7 @@ function ModifierGroupsScreen() {
             disabled={savingGroup || !groupName.trim()}
             activeOpacity={0.85}
           >
-            {savingGroup ? <ActivityIndicator size="small" color="#fff" /> : (
+            {savingGroup ? <Spinner size="small" color="#fff" /> : (
               <Text style={styles.sheetSaveText}>{editingGroupId ? 'Save group' : 'Add group'}</Text>
             )}
           </TouchableOpacity>
@@ -518,7 +519,7 @@ function ModifierGroupsScreen() {
           {optionSheetGroup?.hasImages && (
             <TouchableOpacity style={styles.optImagePickerLarge} onPress={pickOptionImage} activeOpacity={0.8}>
               {uploadingOptImage ? (
-                <ActivityIndicator size="small" color={QuinckleColors.primary} />
+                <Spinner size="small" color={QuinckleColors.primary} />
               ) : optImageUrl ? (
                 <Image source={{ uri: optImageUrl }} style={styles.optImagePickerLargeImg} />
               ) : (
@@ -569,7 +570,7 @@ function ModifierGroupsScreen() {
             disabled={savingOption || !optName.trim()}
             activeOpacity={0.85}
           >
-            {savingOption ? <ActivityIndicator size="small" color="#fff" /> : (
+            {savingOption ? <Spinner size="small" color="#fff" /> : (
               <Text style={styles.sheetSaveText}>{editingOptionId ? 'Save option' : 'Add option'}</Text>
             )}
           </TouchableOpacity>

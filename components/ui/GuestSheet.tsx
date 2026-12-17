@@ -14,13 +14,13 @@
 
 import React from 'react';
 import {
-  ActivityIndicator,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QuinckleColors, Radius, Spacing, Typography } from '../../constants/Colors';
@@ -95,7 +95,7 @@ function GuestForm({
           maxLength={10}
           autoFocus
         />
-        {looking && <ActivityIndicator size="small" color={QuinckleColors.primary} style={{ marginRight: 12 }} />}
+        {looking && <Spinner size="small" color={QuinckleColors.primary} style={{ marginRight: 12 }} />}
       </View>
 
       {found === false && !lookupFailed && complete && (

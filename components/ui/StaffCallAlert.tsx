@@ -19,8 +19,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Animated, AppState, Easing, Modal, Pressable, StyleSheet, Text, Vibration, View,
+  Animated, AppState, Easing, Modal, Pressable, StyleSheet, Text, Vibration, View,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Audio } from 'expo-av';
 import * as Haptics from 'expo-haptics';
@@ -406,7 +407,7 @@ export function StaffCallAlert() {
                 accessibilityRole="button"
                 accessibilityLabel={`On my way to ${tableLabel(active)}`}>
                 {busyId === active.id ? (
-                  <ActivityIndicator color={C.background} />
+                  <Spinner color={C.background} />
                 ) : (
                   <>
                     <Text style={styles.goText}>On my way</Text>

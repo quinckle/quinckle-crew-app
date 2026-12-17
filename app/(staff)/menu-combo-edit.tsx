@@ -7,11 +7,11 @@ import {
   TouchableOpacity,
   TextInput,
   Image,
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Animated,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -459,7 +459,7 @@ function ComboEditScreen() {
             disabled={saving}
             activeOpacity={0.8}
           >
-            {saving ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.saveBtnText}>Save</Text>}
+            {saving ? <Spinner size="small" color="#fff" /> : <Text style={styles.saveBtnText}>Save</Text>}
           </TouchableOpacity>
         </View>
 
@@ -770,7 +770,7 @@ function ComboEditScreen() {
 
             <View style={styles.browseList}>
               {menuLoading ? (
-                <ActivityIndicator size="small" color={QuinckleColors.primary} style={{ marginVertical: Spacing.xl }} />
+                <Spinner size="small" color={QuinckleColors.primary} style={{ marginVertical: Spacing.xl }} />
               ) : menuCategories.length === 0 ? (
                 <Text style={styles.browseEmpty}>No menu items yet. Add items from the Menu tab first.</Text>
               ) : visibleItems.length === 0 ? (
@@ -819,7 +819,7 @@ function ComboEditScreen() {
               activeOpacity={0.8}
             >
               {deleting ? (
-                <ActivityIndicator size="small" color={QuinckleColors.danger} />
+                <Spinner size="small" color={QuinckleColors.danger} />
               ) : (
                 <>
                   <Ionicons name="trash-outline" size={18} color={QuinckleColors.danger} />
@@ -943,7 +943,7 @@ function ComboEditScreen() {
               {(() => {
                 const groups = itemScreenMenuItemId ? modGroupsByItem[itemScreenMenuItemId] : undefined;
                 if (groups === null) {
-                  return <ActivityIndicator size="small" color={QuinckleColors.primary} style={{ marginVertical: Spacing.md }} />;
+                  return <Spinner size="small" color={QuinckleColors.primary} style={{ marginVertical: Spacing.md }} />;
                 }
                 if (!groups || groups.length === 0) return null;
                 return (

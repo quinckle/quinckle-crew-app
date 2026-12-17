@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import {
-  ActivityIndicator,
   AppState,
   FlatList,
   RefreshControl,
@@ -15,6 +14,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
+import { HomeLogo } from '../../components/splash/HomeLogo';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { LinearGradient } from 'expo-linear-gradient';
 import QRCode from 'react-native-qrcode-svg';
@@ -2372,12 +2373,7 @@ export default function StaffDashboard() {
     <View style={[styles.container, { paddingTop: insets.top + Spacing.sm }]}>
       <View style={styles.topBar}>
         <View style={styles.topBarLeft}>
-          <Image
-            source={require('../../assets/images/logo/quinckle crew logo header.webp')}
-            style={styles.headerLogo}
-            resizeMode="contain"
-            accessibilityLabel="Quinckle Crew"
-          />
+          <HomeLogo />
 
           {/* Tablet: search/refresh/filter live inline beside the logo
               instead of their own row below — more width to spare here. */}
@@ -2775,7 +2771,7 @@ export default function StaffDashboard() {
                   accessibilityLabel="Refresh menu availability"
                 >
                   {refreshingMenu
-                    ? <ActivityIndicator size="small" color={QuinckleColors.primary} />
+                    ? <Spinner size="small" color={QuinckleColors.primary} />
                     : <Ionicons name="refresh" size={18} color={QuinckleColors.primary} />}
                 </TouchableOpacity>
               </View>
@@ -2971,7 +2967,7 @@ export default function StaffDashboard() {
               activeOpacity={0.75}
             >
               {refreshingTakeaway
-                ? <ActivityIndicator size="small" color={QuinckleColors.primary} />
+                ? <Spinner size="small" color={QuinckleColors.primary} />
                 : <Ionicons name="refresh" size={18} color={QuinckleColors.primary} />}
             </TouchableOpacity>
             <TouchableOpacity
@@ -3495,12 +3491,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-  },
-  headerLogo: {
-    // The wordmark is 612×180; 102×30 keeps it crisp at that ratio.
-    width: 102,
-    height: 30,
-    flexShrink: 1,
   },
   brandGroup: {
     gap: 4,

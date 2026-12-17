@@ -15,7 +15,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
 import { QuinckleColors as C, Radius, Spacing } from '../../constants/Colors';
 import { crewOffline, printersApi, type CrewMate, type RegisteredPrinter } from '../../services/api';
 import { getPrintDeviceId } from '../../services/printDevice';
@@ -139,7 +140,7 @@ export function GoOfflineSheet({ visible, onClose, restaurantId }: Props) {
     <BottomSheet visible={visible} onClose={() => { if (!busy) onClose(); }} title={title} dismissible={!busy} maxWidth={480}>
       <View style={styles.body}>
         {phase.kind === 'loading' && (
-          <View style={styles.loading}><ActivityIndicator color={C.textSecondary} /></View>
+          <View style={styles.loading}><LogoLoader label="Checking your orders" size={52} /></View>
         )}
 
         {phase.kind === 'error' && (

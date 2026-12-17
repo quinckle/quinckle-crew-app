@@ -1,7 +1,9 @@
 import React, { useCallback, useState } from 'react';
 import {
-  StyleSheet, Text, View, TextInput, TouchableOpacity, ActivityIndicator, ScrollView, Modal, KeyboardAvoidingView, Platform,
+  StyleSheet, Text, View, TextInput, TouchableOpacity, ScrollView, Modal, KeyboardAvoidingView, Platform,
 } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
+import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
@@ -80,7 +82,7 @@ export default function CashDrawer() {
       </View>
 
       {loading ? (
-        <View style={styles.center}><ActivityIndicator color={QuinckleColors.primary} /></View>
+        <View style={styles.center}><LogoLoader label="Loading the cash drawer" /></View>
       ) : (
         <ScrollView contentContainerStyle={{ padding: Spacing.lg, paddingBottom: insets.bottom + 40 }}>
           {err && <Text style={styles.errText}>{err}</Text>}
@@ -117,7 +119,7 @@ export default function CashDrawer() {
               <TextInput style={styles.input} value={floatAmt} onChangeText={setFloatAmt} placeholder="e.g. 2000"
                 placeholderTextColor={QuinckleColors.textMuted} keyboardType="decimal-pad" />
               <TouchableOpacity style={styles.primaryBtn} onPress={doOpen} disabled={busy} activeOpacity={0.85}>
-                {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>Open drawer</Text>}
+                {busy ? <Spinner color="#fff" /> : <Text style={styles.primaryBtnText}>Open drawer</Text>}
               </TouchableOpacity>
             </View>
           ) : (
@@ -204,7 +206,7 @@ export default function CashDrawer() {
             {err && <Text style={styles.errText}>{err}</Text>}
             <View style={styles.modalActions}>
               <TouchableOpacity style={styles.ghostBtn} onPress={() => { setMoveType(null); setMoveAmt(''); setMoveReason(''); setErr(null); }}><Text style={styles.ghostBtnText}>Cancel</Text></TouchableOpacity>
-              <TouchableOpacity style={styles.primaryBtn} onPress={doMovement} disabled={busy}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>Save</Text>}</TouchableOpacity>
+              <TouchableOpacity style={styles.primaryBtn} onPress={doMovement} disabled={busy}>{busy ? <Spinner color="#fff" /> : <Text style={styles.primaryBtnText}>Save</Text>}</TouchableOpacity>
             </View>
           </View>
         </KeyboardAvoidingView>
@@ -228,7 +230,7 @@ export default function CashDrawer() {
             {err && <Text style={styles.errText}>{err}</Text>}
             <View style={styles.modalActions}>
               <TouchableOpacity style={styles.ghostBtn} onPress={() => { setCloseOpen(false); setCounted(''); setErr(null); }}><Text style={styles.ghostBtnText}>Cancel</Text></TouchableOpacity>
-              <TouchableOpacity style={styles.primaryBtn} onPress={doClose} disabled={busy}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>Close & count</Text>}</TouchableOpacity>
+              <TouchableOpacity style={styles.primaryBtn} onPress={doClose} disabled={busy}>{busy ? <Spinner color="#fff" /> : <Text style={styles.primaryBtnText}>Close & count</Text>}</TouchableOpacity>
             </View>
           </View>
         </KeyboardAvoidingView>

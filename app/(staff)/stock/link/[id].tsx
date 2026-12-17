@@ -17,8 +17,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View,
+  FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
+import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -223,7 +225,7 @@ export default function BulkLinkScreen() {
       </View>
 
       {loading ? (
-        <View style={s.center}><ActivityIndicator color={C.primary} /></View>
+        <View style={s.center}><LogoLoader label="Loading dishes" /></View>
       ) : (
         <FlatList
           data={rows}
@@ -233,7 +235,7 @@ export default function BulkLinkScreen() {
           onEndReachedThreshold={0.4}
           onEndReached={() => { if (nextOffset != null && !paging) load({ offset: nextOffset }); }}
           ListEmptyComponent={<Text style={s.empty}>No dishes here.</Text>}
-          ListFooterComponent={paging ? <ActivityIndicator color={C.textMuted} style={{ marginVertical: Spacing.lg }} /> : null}
+          ListFooterComponent={paging ? <Spinner color={C.textMuted} style={{ marginVertical: Spacing.lg }} /> : null}
           renderItem={({ item }) => {
             const on = item.qty != null;
             return (

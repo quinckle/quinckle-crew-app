@@ -18,7 +18,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -28,6 +27,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { Stack, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -967,7 +967,7 @@ export function AdjustBillForm({
               activeOpacity={0.85}
             >
               {saving
-                ? <ActivityIndicator size="small" color="#fff" />
+                ? <Spinner size="small" color="#fff" />
                 : (
                   <Text style={s.saveText}>
                     {tipRemainder < 0 ? 'Shares are over the tip'

@@ -15,7 +15,6 @@
 
 import React, { useCallback, useState } from 'react';
 import {
-  ActivityIndicator,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -23,6 +22,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
 import { Stack, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -184,7 +184,7 @@ export default function FaceEnrollScreen() {
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator color={QuinckleColors.primary} />
+          <LogoLoader label="Loading staff" />
         </View>
       ) : (
         <ScrollView

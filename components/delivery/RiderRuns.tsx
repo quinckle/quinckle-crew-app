@@ -20,9 +20,11 @@
  */
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Linking, Modal, RefreshControl, ScrollView,
+  FlatList, Linking, Modal, RefreshControl, ScrollView,
   StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
+import { Spinner } from '@/components/ui/Spinner';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -155,7 +157,7 @@ export function RiderRuns({ embedded = false }: { embedded?: boolean }) {
   if (loading) {
     return frame(
       <View style={[styles.center, { flex: 1 }]}>
-        <ActivityIndicator color={QuinckleColors.primary} />
+        <LogoLoader label="Loading your deliveries" />
       </View>,
     );
   }
@@ -385,7 +387,7 @@ function RunSheet({
               <Text style={styles.sheetTotal}>{money(order.final_total)}</Text>
             </View>
 
-            {busy && <ActivityIndicator color={QuinckleColors.primary} style={{ marginVertical: Spacing.md }} />}
+            {busy && <Spinner color={QuinckleColors.primary} style={{ marginVertical: Spacing.md }} />}
 
             {mode === 'failed' ? (
               <View>

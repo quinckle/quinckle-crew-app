@@ -5,8 +5,9 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  ActivityIndicator,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
+import { LogoLoader } from '@/components/ui/LogoLoader';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -396,7 +397,7 @@ export default function OrderDetail() {
       </View>
 
       {loading ? (
-        <View style={styles.center}><ActivityIndicator size="small" color={QuinckleColors.primary} /></View>
+        <View style={styles.center}><LogoLoader label="Loading the order" /></View>
       ) : error ? (
         <View style={styles.center}>
           <Ionicons name="alert-circle-outline" size={32} color={QuinckleColors.danger} />
@@ -476,7 +477,7 @@ export default function OrderDetail() {
             activeOpacity={0.85}
           >
             {printing
-              ? <ActivityIndicator size="small" color="#fff" />
+              ? <Spinner size="small" color="#fff" />
               : <Ionicons name="print-outline" size={18} color="#fff" />}
             <Text style={styles.reprintBtnText}>{printing ? 'Printing…' : 'Reprint Invoice'}</Text>
           </TouchableOpacity>

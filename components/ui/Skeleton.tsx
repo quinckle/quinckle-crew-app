@@ -1,28 +1,12 @@
 /**
- * Skeleton — pulsing loading placeholders.
+ * Skeleton — loading placeholders that fade in a wave (skeletonWave.ts).
  * Mirrors the partner app's Skeleton.tsx exactly.
  */
 
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { Animated, StyleSheet, View, ViewStyle } from 'react-native';
 import { QuinckleColors, Radius } from '../../constants/Colors';
-
-// ── Pulse hook ────────────────────────────────────────────────────────────────
-
-function usePulse() {
-  const opacity = useRef(new Animated.Value(0.35)).current;
-  useEffect(() => {
-    const anim = Animated.loop(
-      Animated.sequence([
-        Animated.timing(opacity, { toValue: 0.75, duration: 700, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0.35, duration: 700, useNativeDriver: true }),
-      ]),
-    );
-    anim.start();
-    return () => anim.stop();
-  }, [opacity]);
-  return opacity;
-}
+import { useSkeletonFade } from '@/components/ui/skeletonWave';
 
 // ── Base block ────────────────────────────────────────────────────────────────
 
@@ -34,11 +18,11 @@ interface SkeletonProps {
 }
 
 export function Skeleton({ width, height = 14, radius = Radius.sm, style }: SkeletonProps) {
-  const opacity = usePulse();
+  const opacity = useSkeletonFade();
   return (
     <Animated.View
       style={[
-        { width, height, borderRadius: radius, backgroundColor: QuinckleColors.surfaceElevated },
+        { width, height, borderRadius: radius, backgroundColor: QuinckleColors.skeleton },
         { opacity },
         style,
       ]}

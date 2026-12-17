@@ -7,10 +7,10 @@ import {
   TouchableOpacity,
   TextInput,
   Image,
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -323,7 +323,7 @@ function ItemEditScreen() {
             activeOpacity={0.8}
           >
             {saving ? (
-              <ActivityIndicator size="small" color="#fff" />
+              <Spinner size="small" color="#fff" />
             ) : (
               <Text style={styles.saveBtnText}>{uploadingImage ? 'Uploading…' : 'Save'}</Text>
             )}
@@ -595,7 +595,7 @@ function ItemEditScreen() {
               activeOpacity={0.8}
             >
               {deleting ? (
-                <ActivityIndicator size="small" color={QuinckleColors.danger} />
+                <Spinner size="small" color={QuinckleColors.danger} />
               ) : (
                 <>
                   <Ionicons name="trash-outline" size={18} color={QuinckleColors.danger} />

@@ -10,6 +10,7 @@ import { QuinckleColors } from '@/constants/Colors';
 import { initPrinter } from '@/services/printer';
 import { registerPrintSinkRunner, watchPrintSinkLifecycle } from '@/services/printSink';
 import { watchForOtaUpdates } from '@/services/otaUpdate';
+import { LaunchSplash } from '@/components/splash/LaunchSplash';
 import { OtaUpdateOverlay } from '@/components/ui/OtaUpdateOverlay';
 import { isSpokenNewOrderNotification } from '@/services/voiceAlerts';
 import { alertsMuted } from '@/stores/offShift';
@@ -108,6 +109,8 @@ export default function RootLayout() {
         />
         </ConnectivityFrame>
         </AutoLockArea>
+        {/* The launch logo, until the first screen is ready behind it. */}
+        <LaunchSplash />
         {/* "Updating Quinckle Crew" while a pushed update installs, instead of a blank reload. */}
         <OtaUpdateOverlay />
       </AuthProvider>

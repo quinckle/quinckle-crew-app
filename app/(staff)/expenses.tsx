@@ -7,11 +7,12 @@ import {
   TouchableOpacity,
   TextInput,
   Modal,
-  ActivityIndicator,
   RefreshControl,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
+import { Spinner } from '@/components/ui/Spinner';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -137,7 +138,7 @@ export default function ExpensesScreen() {
         </View>
 
         {loading ? (
-          <ActivityIndicator color={C.textSecondary} style={{ marginTop: 40 }} />
+          <LogoLoader label="Loading expenses" style={{ marginTop: 40 }} />
         ) : items.length === 0 ? (
           <View style={styles.empty}>
             <Ionicons name="receipt-outline" size={28} color={C.textTertiary} />
@@ -239,7 +240,7 @@ export default function ExpensesScreen() {
             </ScrollView>
 
             <TouchableOpacity style={[styles.submitBtn, saving && { opacity: 0.6 }]} onPress={submit} disabled={saving} activeOpacity={0.85}>
-              {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitText}>Save expense</Text>}
+              {saving ? <Spinner color="#fff" /> : <Text style={styles.submitText}>Save expense</Text>}
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>

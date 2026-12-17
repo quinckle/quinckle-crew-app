@@ -5,7 +5,8 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GhostButton } from '../components/device/DeviceUI';
 import { RailTicket, isReady } from '../components/kitchen/RailTicket';
@@ -129,7 +130,7 @@ export default function KitchenScreen() {
                 <Text style={st.emptyText}>Check the internet. It keeps trying by itself.</Text>
                 <View style={st.retry}><GhostButton label="Try again" onPress={q.retry} /></View>
               </>
-            ) : <ActivityIndicator color={C.textSecondary} />}
+            ) : <Spinner color={C.textSecondary} />}
           </View>
         ) : rows.length === 0 ? (
           <View style={st.center}>

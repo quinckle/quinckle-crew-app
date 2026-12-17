@@ -12,7 +12,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Animated,
   Dimensions,
   Easing,
@@ -24,6 +23,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -130,7 +130,7 @@ function ProjectedBill({ bill }: { bill: NonNullable<CartReviewSheetProps['bill'
         <Text style={styles.billHeading}>Bill</Text>
         {state === 'error'
           ? <Text style={styles.billNote}>Couldn&apos;t price the bill — the order can still be placed.</Text>
-          : <View style={styles.billLoading}><ActivityIndicator size="small" color={QuinckleColors.textTertiary} /><Text style={styles.billNote}>Working out taxes…</Text></View>}
+          : <View style={styles.billLoading}><Spinner size="small" color={QuinckleColors.textTertiary} /><Text style={styles.billNote}>Working out taxes…</Text></View>}
       </View>
     );
   }
@@ -142,7 +142,7 @@ function ProjectedBill({ bill }: { bill: NonNullable<CartReviewSheetProps['bill'
     <View style={[styles.billCard, state === 'loading' && { opacity: 0.55 }]}>
       <View style={styles.billHeadRow}>
         <Text style={styles.billHeading}>Bill after this order</Text>
-        {state === 'loading' && <ActivityIndicator size="small" color={QuinckleColors.textTertiary} />}
+        {state === 'loading' && <Spinner size="small" color={QuinckleColors.textTertiary} />}
       </View>
       {data.current_total > 0 && (
         <>

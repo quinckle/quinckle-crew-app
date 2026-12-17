@@ -7,7 +7,9 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
+import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import { QuinckleColors, Radius, Spacing } from '../../constants/Colors';
 import { BottomSheet } from './BottomSheet';
@@ -101,7 +103,7 @@ export function SendEbillSheet({ visible, sessionId, onClose }: SendEbillSheetPr
 
   return (
     <BottomSheet visible={visible} onClose={() => { if (!sending) onClose(); }} title="Send e-bill on WhatsApp" maxHeightRatio={0.85} maxWidth={480}>
-      {!state && !loadError && <ActivityIndicator style={{ marginVertical: Spacing.xl }} color={QuinckleColors.primary} />}
+      {!state && !loadError && <LogoLoader label="Getting the e-bill ready" size={52} style={{ marginVertical: Spacing.xl }} />}
       {loadError && <Text style={styles.err}>{loadError}</Text>}
 
       {state && c && (
@@ -181,7 +183,7 @@ export function SendEbillSheet({ visible, sessionId, onClose }: SendEbillSheetPr
                 disabled={blocked || !valid || sending}
                 activeOpacity={0.85}
               >
-                {sending ? <ActivityIndicator size="small" color={QuinckleColors.textPrimary} /> : <Ionicons name="refresh" size={17} color={QuinckleColors.textPrimary} />}
+                {sending ? <Spinner size="small" color={QuinckleColors.textPrimary} /> : <Ionicons name="refresh" size={17} color={QuinckleColors.textPrimary} />}
                 <View>
                   <Text style={styles.btnGhostText}>Send again</Text>
                   <Text style={styles.btnGhostSub}>
@@ -205,7 +207,7 @@ export function SendEbillSheet({ visible, sessionId, onClose }: SendEbillSheetPr
               disabled={blocked || !valid || sending}
               activeOpacity={0.85}
             >
-              {sending ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="logo-whatsapp" size={18} color="#fff" />}
+              {sending ? <Spinner size="small" color="#fff" /> : <Ionicons name="logo-whatsapp" size={18} color="#fff" />}
               <Text style={styles.btnText}>{buttonLabel}</Text>
             </TouchableOpacity>
           )}

@@ -3,7 +3,8 @@
  * in Partner, never printed for the guest.
  */
 import { useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { QuinckleColors as C, Radius, Spacing } from '../../constants/Colors';
 import { BottomSheet } from './BottomSheet';
 import { SheetTextInput } from './SheetTextInput';
@@ -66,7 +67,7 @@ export function NoteSheet({ visible, onClose, note, locationLabel, onSave }: {
           activeOpacity={0.8}
           accessibilityRole="button"
         >
-          {saving ? <ActivityIndicator size="small" color="#fff" /> : <Text style={s.saveText}>Save note</Text>}
+          {saving ? <Spinner size="small" color="#fff" /> : <Text style={s.saveText}>Save note</Text>}
         </TouchableOpacity>
       </View>
     </BottomSheet>

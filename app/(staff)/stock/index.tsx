@@ -17,8 +17,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, TextInput, TouchableOpacity, View,
+  FlatList, RefreshControl, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
+import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsive } from '../../../hooks/useResponsive';
@@ -292,7 +294,7 @@ export default function StockScreen() {
           </View>
 
           {loading ? (
-            <View style={s.center}><ActivityIndicator color={C.primary} /></View>
+            <View style={s.center}><LogoLoader label="Loading stock" /></View>
           ) : (
             <FlatList
               data={items}
@@ -339,7 +341,7 @@ export default function StockScreen() {
                 )
               }
               ListFooterComponent={
-                paging ? <ActivityIndicator color={C.textMuted} style={{ marginVertical: Spacing.lg }} />
+                paging ? <Spinner color={C.textMuted} style={{ marginVertical: Spacing.lg }} />
                   : nextOffset == null && items.length > 12
                     ? <Text style={s.endNote}>All {counts.total} materials</Text>
                     : null
@@ -414,7 +416,7 @@ export default function StockScreen() {
           </View>
 
           {dishesLoading ? (
-            <View style={s.center}><ActivityIndicator color={C.primary} /></View>
+            <View style={s.center}><LogoLoader label="Loading dishes" /></View>
           ) : (
             <FlatList
               data={dishes}
@@ -443,7 +445,7 @@ export default function StockScreen() {
                 </Text>
               }
               ListFooterComponent={
-                dishesPaging ? <ActivityIndicator color={C.textMuted} style={{ marginVertical: Spacing.lg }} /> : null
+                dishesPaging ? <Spinner color={C.textMuted} style={{ marginVertical: Spacing.lg }} /> : null
               }
               renderItem={({ item, index }) => {
                 // Cards are laid out two at a time inside a single-column list:
@@ -498,7 +500,7 @@ export default function StockScreen() {
           </View>
 
           {wastageLoading ? (
-            <View style={s.center}><ActivityIndicator color={C.primary} /></View>
+            <View style={s.center}><LogoLoader label="Loading wastage" /></View>
           ) : (
             <FlatList
               data={wastage}

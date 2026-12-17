@@ -5,8 +5,9 @@
  */
 import React, { useEffect, useRef } from 'react';
 import {
-  ActivityIndicator, Animated, Image, Pressable, StyleSheet, Text, TouchableOpacity, View, type StyleProp, type ViewStyle,
+  Animated, Image, Pressable, StyleSheet, Text, TouchableOpacity, View, type StyleProp, type ViewStyle,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -56,7 +57,7 @@ export function PrimaryButton({ label, onPress, busy, disabled, style }: {
       style={[s.btn, s.btnPrimary, off && { opacity: 0.5 }, style]}
       accessibilityRole="button"
     >
-      {busy ? <ActivityIndicator color={QuinckleColors.background} /> : <Text style={s.btnPrimaryText}>{label}</Text>}
+      {busy ? <Spinner color={QuinckleColors.background} /> : <Text style={s.btnPrimaryText}>{label}</Text>}
     </TouchableOpacity>
   );
 }

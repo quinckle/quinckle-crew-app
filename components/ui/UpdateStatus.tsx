@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, Animated, Easing, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, Animated, Easing, StyleSheet } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import * as Updates from 'expo-updates';
 import { QuinckleColors, Radius, Spacing } from '../../constants/Colors';
@@ -111,7 +112,7 @@ export default function UpdateStatus() {
           activeOpacity={0.7}
         >
           {(downloading || isChecking)
-            ? <ActivityIndicator size="small" color={QuinckleColors.primary} />
+            ? <Spinner size="small" color={QuinckleColors.primary} />
             : <Text style={styles.checkBtnText}>Check</Text>}
         </TouchableOpacity>
       </View>

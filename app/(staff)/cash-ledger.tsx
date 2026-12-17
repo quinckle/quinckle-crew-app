@@ -5,8 +5,8 @@ import {
   View,
   FlatList,
   TouchableOpacity,
-  ActivityIndicator,
 } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -52,7 +52,7 @@ export default function CashLedger() {
         ListEmptyComponent={
           <View style={styles.emptyState}>
             {isLoadingLedger ? (
-              <ActivityIndicator size="small" color={QuinckleColors.primary} />
+              <LogoLoader label="Loading the cash ledger" />
             ) : (
               <>
                 <Ionicons name="wallet-outline" size={32} color={QuinckleColors.textTertiary} />
