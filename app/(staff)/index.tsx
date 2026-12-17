@@ -171,6 +171,8 @@ type Table = {
   areaName?: string | null;
   areaSortOrder?: number | null;
   displayName?: string | null;
+  /** Guests order by scanning this table's QR; false = staff-only table. */
+  qrOrdering?: boolean;
 };
 
 type TableGroup = {
@@ -1137,6 +1139,7 @@ export default function StaffDashboard() {
           areaName: t.area_name ?? null,
           areaSortOrder: typeof t.area_sort_order === 'number' ? t.area_sort_order : null,
           displayName: t.display_name ?? null,
+          qrOrdering: t.qr_ordering !== false,
           // `location` is what the search box already matches on, so pointing
           // it at the zone name makes "rooftop" a working search term for free.
           location: t.zone_name ?? undefined,
@@ -2592,7 +2595,17 @@ export default function StaffDashboard() {
                         <View style={styles.tableCard}>
                           <View style={styles.cardHeader}>
                             <View>
-                              <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.tableTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{item.displayName || `T${String(item.number).padStart(2, '0')}`}</Text>
+                              <View style={styles.titleRow}>
+                                <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={[styles.tableTitle, styles.titleShrink]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{item.displayName || `T${String(item.number).padStart(2, '0')}`}</Text>
+                                {/* QR: guests can order by scanning. Person: staff-only table. */}
+                                <Ionicons
+                                  name={item.qrOrdering === false ? 'person-outline' : 'qr-code-outline'}
+                                  size={11}
+                                  color={QuinckleColors.textTertiary}
+                                  style={styles.qrMark}
+                                  accessibilityLabel={item.qrOrdering === false ? 'Staff-only table' : 'Guests can order by QR'}
+                                />
+                              </View>
                               {/* Occupied: seats sit under the number — the top-right corner is the timer notch. */}
                               {isOccupied && (
                                 <View style={styles.seatsRowUnder}>
@@ -3462,6 +3475,9 @@ export default function StaffDashboard() {
 }
 
 const styles = StyleSheet.create({
+  titleRow: { flexDirection: 'row', alignItems: 'center' },
+  titleShrink: { flexShrink: 1 },
+  qrMark: { marginLeft: 5, marginTop: 1 },
   container: {
     flex: 1,
     paddingHorizontal: Spacing.lg,
