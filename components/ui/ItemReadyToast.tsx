@@ -19,7 +19,7 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { PanGestureHandler, State, type PanGestureHandlerStateChangeEvent } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useBottomNavHeight } from './BottomNavbar';
 import { QuinckleColors, Radius, Spacing, Typography } from '../../constants/Colors';
 
 export interface ReadyToast {
@@ -47,7 +47,7 @@ const SWIPE_THRESHOLD = 90;   // px past which a horizontal drag dismisses
 const MAX_VISIBLE = 3;        // cap stacked cards so they never eat the screen
 
 export function ItemReadyToast({ toasts, onPress, onDismiss, duration = 9000 }: Props) {
-  const insets = useSafeAreaInsets();
+  const navHeight = useBottomNavHeight();
   if (toasts.length === 0) return null;
 
   // Newest last in the array → show the newest nearest the navbar (bottom).
@@ -56,7 +56,7 @@ export function ItemReadyToast({ toasts, onPress, onDismiss, duration = 9000 }: 
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.wrap, { bottom: insets.bottom + 72 }]}
+      style={[styles.wrap, { bottom: navHeight + 8 }]}
     >
       {visible.map((t) => (
         <ToastCard

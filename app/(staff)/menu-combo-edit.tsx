@@ -772,7 +772,7 @@ function ComboEditScreen() {
               {menuLoading ? (
                 <Spinner size="small" color={QuinckleColors.primary} style={{ marginVertical: Spacing.xl }} />
               ) : menuCategories.length === 0 ? (
-                <Text style={styles.browseEmpty}>No menu items yet. Add items from the Menu tab first.</Text>
+                <Text style={styles.browseEmpty}>No menu items yet. Add items from the Menu screen first.</Text>
               ) : visibleItems.length === 0 ? (
                 <Text style={styles.browseEmpty}>No items match your search.</Text>
               ) : (

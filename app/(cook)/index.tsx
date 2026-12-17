@@ -38,7 +38,7 @@ import { useMyClock } from '../../stores/myClock';
 import { AttendanceSheet } from '../../components/ui/AttendanceSheet';
 import { useAuth } from '../../context/AuthContext';
 import { QuinckleColors, Radius, Spacing } from '../../constants/Colors';
-import { BottomNavbar, type BottomNavTab } from '../../components/ui/BottomNavbar';
+import { BottomNavbar, useBottomNavHeight, type BottomNavTab } from '../../components/ui/BottomNavbar';
 import {
   KitchenTicketCard,
   type KitchenTicket,
@@ -85,6 +85,7 @@ function getInitials(name: string | undefined | null): string {
 
 export default function CookDashboard() {
   const insets = useSafeAreaInsets();
+  const navHeight = useBottomNavHeight();
   const { staffInfo } = useAuth();
   // Swipe to clock in/out from this phone — icon shows once the venue turns it on.
   const myClock = useMyClock();
@@ -552,7 +553,7 @@ export default function CookDashboard() {
           keyExtractor={(item) => item.id}
           contentContainerStyle={[
             styles.listContent,
-            { paddingBottom: insets.bottom + 80 },
+            { paddingBottom: navHeight + Spacing.lg },
           ]}
           ItemSeparatorComponent={() => <View style={{ height: Spacing.md }} />}
           renderItem={({ item, index }) => (

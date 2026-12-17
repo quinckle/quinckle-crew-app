@@ -11,7 +11,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useBottomNavHeight } from './BottomNavbar';
 import { QuinckleColors, Radius, Spacing, Typography } from '../../constants/Colors';
 
 interface Props {
@@ -28,7 +28,7 @@ interface Props {
 }
 
 export function UndoSnackbar({ visible, message, onUndo, onDismiss, duration = 5000, busy = false }: Props) {
-  const insets = useSafeAreaInsets();
+  const navHeight = useBottomNavHeight();
   const slide = useRef(new Animated.Value(0)).current;   // 0 hidden → 1 shown
   const progress = useRef(new Animated.Value(1)).current; // 1 full → 0 empty
   const wasVisible = useRef(false);
@@ -69,7 +69,7 @@ export function UndoSnackbar({ visible, message, onUndo, onDismiss, duration = 5
       pointerEvents={visible ? 'box-none' : 'none'}
       style={[
         styles.wrap,
-        { bottom: insets.bottom + 72, opacity: slide, transform: [{ translateY }] },
+        { bottom: navHeight + 8, opacity: slide, transform: [{ translateY }] },
       ]}
     >
       <View style={styles.bar}>

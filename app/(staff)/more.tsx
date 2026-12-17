@@ -1,5 +1,5 @@
 /**
- * Menu screen — what the burger icon opens (STAFF_CAPABILITIES_HR_PLAN §5).
+ * More — what the burger icon opens (STAFF_CAPABILITIES_HR_PLAN §5).
  *
  * Replaces the SideDrawer modal AND the module rows that used to live on the
  * profile screen. Profile is identity; this is navigation. Keeping modules in
@@ -44,6 +44,8 @@ const GROUPS: Group[] = [
   {
     title: 'Service',
     rows: [
+      // First: staff come here mid-rush to mark a dish sold out.
+      { label: 'Menu', sub: 'Sold out, prices & dishes', icon: 'restaurant-outline', route: '/(staff)/menu', cap: CAP.MENU_EDIT },
       { label: 'Order ledger', sub: 'Sessions & order history', icon: 'receipt-outline', route: '/(staff)/order-ledger', cap: CAP.ORDERS_LEDGER },
       { label: 'Outstanding', sub: 'Uncollected money', icon: 'alert-circle-outline', route: '/(staff)/outstanding', cap: CAP.OUTSTANDING },
     ],
@@ -58,12 +60,8 @@ const GROUPS: Group[] = [
     ],
   },
   {
-    title: 'Menu & catalog',
+    title: 'Catalog',
     rows: [
-      // No "Menu & combos" row: app/(staff)/menu.tsx is an early placeholder
-      // with a hard-coded sample menu, not the venue's real one. Crew menu
-      // editing (price, image, new item) isn't built yet — the partner app
-      // and dashboard do that. Combos stay reachable from the home screen.
       { label: 'Highlighted', sub: 'Featured on the diner menu', icon: 'sparkles-outline', route: '/(staff)/featured', cap: CAP.MENU_EDIT },
       { label: 'Stock', sub: 'Restock, count & wastage', icon: 'cube-outline', route: '/(staff)/stock', cap: CAP.STOCK },
     ],
@@ -111,7 +109,7 @@ export default function MoreScreen() {
         <TouchableOpacity onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <Ionicons name="arrow-back" size={22} color={QuinckleColors.textPrimary} />
         </TouchableOpacity>
-        <Text style={styles.topBarTitle}>Menu</Text>
+        <Text style={styles.topBarTitle}>More</Text>
         <View style={{ width: 22 }} />
       </View>
 
