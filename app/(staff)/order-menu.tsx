@@ -59,7 +59,7 @@ import { BottomSheet } from '../../components/ui/BottomSheet';
 import { CartReviewSheet, type CartLine } from '../../components/ui/CartReviewSheet';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { readCache, writeCache, cacheKeys } from '../../services/dataCache';
-import { areaForTable } from '../../services/tableAreas';
+import { areaForTable, takeawayAreaForDevice } from '../../services/tableAreas';
 import { useTableSessionStart, waitForTableSession, retryTableSession, startTableSession } from '../../services/tableSessionStart';
 import { useTakeawaySessionStart, waitForTakeawaySession, retryTakeawaySession, startTakeawaySession } from '../../services/takeawaySessionStart';
 import { GuestSheet } from '../../components/ui/GuestSheet';
@@ -592,7 +592,10 @@ export default function OrderMenuScreen() {
     // Dine-in: the table's area may sell from its own menu set. The cache is
     // per area (per table only when the area isn't known yet).
     const areaId = isTakeaway ? null : areaForTable(tableDbId);
-    const place = isTakeaway ? undefined
+    // A takeaway takes this device's area (the dhaba counter's prices); the
+    // server prices the order from the session's own area either way.
+    const tkArea = channel === 'TAKEAWAY' ? takeawayAreaForDevice() : null;
+    const place = isTakeaway ? (tkArea ? { area: tkArea } : undefined)
       : areaId ? { area: areaId } : areaId === null ? undefined : tableDbId ? { table: tableDbId } : undefined;
     const cacheSlot = place?.area ? `${menuChannel}:area:${place.area}` : place?.table ? `${menuChannel}:table:${place.table}` : menuChannel;
     let cancelled = false;

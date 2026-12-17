@@ -15,6 +15,7 @@
 
 import { useCallback, useSyncExternalStore } from 'react';
 import { crewTakeaway } from './api';
+import { takeawayAreaForDevice } from './tableAreas';
 
 export type TakeawaySessionState =
   | { phase: 'starting' }
@@ -39,7 +40,8 @@ async function run(): Promise<{ sessionId: string; sessionRef: string | null; pi
   // deferToken: the TK number waits for the first order, so a cart that is
   // never placed never burns one. A backend without that support ignores the
   // flag and returns the token now — kept, so the menu can show it.
-  const res = await crewTakeaway.createSession(undefined, undefined, { deferToken: true });
+  // A device working in one area (the dhaba counter) starts that area's takeaways.
+  const res = await crewTakeaway.createSession(undefined, undefined, { deferToken: true, areaId: takeawayAreaForDevice() });
   const d = res.data;
   return { sessionId: d.session_id, sessionRef: d.session_ref ?? null, pickupToken: d.pickup_token ?? null };
 }

@@ -1142,7 +1142,7 @@ export const crewTakeaway = {
    * Create a tableless TAKEAWAY session for a counter/phone order.
    * Guest name/phone are optional; when given, the order feeds CRM.
    */
-  createSession: (customerName?: string, customerPhone?: string, opts?: { deferToken?: boolean }) =>
+  createSession: (customerName?: string, customerPhone?: string, opts?: { deferToken?: boolean; areaId?: string | null }) =>
     request<{ success: true; data: { session_id: string; session_ref: string; pickup_token: string | null; expires_at: string } }>(
       'POST',
       '/api/crew/takeaway/session',
@@ -1150,6 +1150,8 @@ export const crewTakeaway = {
         ...(customerName ? { customerName } : {}),
         ...(customerPhone ? { customerPhone } : {}),
         ...(opts?.deferToken ? { deferToken: true } : {}),
+        // The device's area (a dhaba counter): its takeaway menu, printers and bill numbers.
+        ...(opts?.areaId ? { area_id: opts.areaId } : {}),
       },
       true,
     ),
