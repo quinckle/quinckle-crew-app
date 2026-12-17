@@ -24,7 +24,9 @@ import { Audio } from 'expo-av';
 import { crewTables, crewSessions, crewOrders, crewPayments, crewDelivery, restaurantApi, printerApi, loyaltyApi, type ClosedSessionInfo } from '../../services/api';
 import { subscribeChannel, watchConnection } from '../../services/realtime';
 import { writeCache, cacheKeys } from '../../services/dataCache';
-import { setTableAreas } from '../../services/tableAreas';
+import { setTableAreas, loadAreaPick, areaPickerNeeded, useAreaPick } from '../../services/tableAreas';
+import { setFloorActions } from '../../services/floorActions';
+import { AreaPickerButton, AreaPickerSheet, TakeawayAreaSheet, type AreaCounts } from '../../components/floor/AreaPicker';
 import { startTableSession, isTableSessionStarting } from '../../services/tableSessionStart';
 import { startTakeawaySession } from '../../services/takeawaySessionStart';
 import { SuccessToast } from '../../components/ui/SuccessToast';
@@ -169,6 +171,7 @@ type Table = {
   areaId?: string | null;
   areaName?: string | null;
   areaSortOrder?: number | null;
+  areaColor?: string | null;
   displayName?: string | null;
   /** Guests order by scanning this table's QR; false = staff-only table. */
   qrOrdering?: boolean;
@@ -347,6 +350,8 @@ export default function StaffDashboard() {
   // Header star → full-screen Google review QR. Null hides the star.
   const [reviewTarget, setReviewTarget] = useState<{ url: string; name: string; logoUrl: string | null } | null>(null);
   const [showReview, setShowReview] = useState(false);
+  // More shows the review card and cash requests now (header keeps only ☰).
+  useEffect(() => { setFloorActions({ review: reviewTarget }); }, [reviewTarget]);
   // Shared seating: which occupied table's group picker sheet is open.
   const [groupPicker, setGroupPicker] = useState<{ table: Table; groups: TableGroup[]; canAddParty: boolean } | null>(null);
   const [seatingParty, setSeatingParty] = useState(false);
@@ -390,6 +395,7 @@ export default function StaffDashboard() {
   //  - cash_collection_requested Ably event (+1)
   //  - cash_payment_collected   Ably event (−1, floored at 0)
   const [pendingCashCount, setPendingCashCount] = useState(0);
+  useEffect(() => { setFloorActions({ pendingCash: pendingCashCount }); }, [pendingCashCount]);
   const [pickupOrders, setPickupOrders] = useState<PickupOrder[]>([]);
   const pickupOrderIdsRef = useRef<Set<string>>(new Set());
   // Mirror of pickupOrders for event handlers that need the current list
@@ -950,14 +956,38 @@ export default function StaffDashboard() {
     all: tables.length,
   }), [tables]);
 
+  // Header area pick (remembered on the device). Ignored when the floor has
+  // only one group of tables, where the picker isn't shown.
+  const { pick: areaPick, areas: floorAreaList } = useAreaPick();
+  const showAreaPicker = !menuOnly && floorAreaList.length > 0 && areaPickerNeeded();
+  const [areaSheetOpen, setAreaSheetOpen] = useState(false);
+  const [takeawayAreaAsk, setTakeawayAreaAsk] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  useEffect(() => { if (staffInfo?.restaurantId) void loadAreaPick(staffInfo.restaurantId); }, [staffInfo?.restaurantId]);
+  const areaCounts = useMemo<AreaCounts>(() => {
+    const out: AreaCounts = { all: { tables: 0, occupied: 0 } };
+    for (const t of tables) {
+      const keys = ['all', t.areaId ?? 'none'];
+      for (const k of keys) {
+        const c = out[k] ?? (out[k] = { tables: 0, occupied: 0 });
+        c.tables += 1;
+        if (t.status === 'occupied') c.occupied += 1;
+      }
+    }
+    return out;
+  }, [tables]);
+
   const filteredTables = useMemo(() => tables.filter((table) => {
+    const matchesArea = !showAreaPicker || areaPick === 'all'
+      || (areaPick === 'none' ? !table.areaId : table.areaId === areaPick);
+    if (!matchesArea) return false;
     const matchesFilter = activeFilter === 'all' || table.status === activeFilter;
     const query = searchText.trim().toLowerCase();
     const matchesSearch =
       !query || String(table.number).includes(query) || (table.location && table.location.toLowerCase().includes(query))
       || (!!table.displayName && table.displayName.toLowerCase().includes(query)) || (!!table.areaName && table.areaName.toLowerCase().includes(query));
     return matchesFilter && matchesSearch;
-  }), [tables, activeFilter, searchText]);
+  }), [tables, activeFilter, searchText, showAreaPicker, areaPick]);
 
   /**
    * The floor split into seating-zone sections, in the order the partner set
@@ -1063,6 +1093,7 @@ export default function StaffDashboard() {
           areaId: t.area_id ?? null,
           areaName: t.area_name ?? null,
           areaSortOrder: typeof t.area_sort_order === 'number' ? t.area_sort_order : null,
+          areaColor: t.area_color ?? null,
           displayName: t.display_name ?? null,
           qrOrdering: t.qr_ordering !== false,
           // `location` is what the search box already matches on, so pointing
@@ -1882,6 +1913,11 @@ export default function StaffDashboard() {
   // The TK number waits for the first order, so backing out burns nothing.
   const lastTakeawayOpenAt = useRef(0);
   const startTakeawayOrder = () => {
+    // A device on All areas asks once which counter this takeaway is for.
+    if (showAreaPicker && areaPick === 'all') { setTakeawayAreaAsk(true); return; }
+    openTakeawayOrder();
+  };
+  const openTakeawayOrder = () => {
     const now = Date.now();
     if (now - lastTakeawayOpenAt.current < 800) return;
     lastTakeawayOpenAt.current = now;
@@ -2149,16 +2185,31 @@ export default function StaffDashboard() {
   // its own row below (not enough width to fit alongside the burger + avatar).
   const tableControls = (
     <>
-      <View style={[styles.searchBox, isTablet && styles.searchBoxCompact]}>
-        <Ionicons name="search" size={15} color={QuinckleColors.textTertiary} />
-        <TextInput
-          value={searchText}
-          onChangeText={setSearchText}
-          placeholder="Search tables…"
-          placeholderTextColor={QuinckleColors.textTertiary}
-          style={styles.searchInput}
-        />
-      </View>
+      {searchOpen ? (
+        // Open search takes the whole row; × clears it and brings the row back.
+        <>
+          <View style={[styles.searchBox, isTablet && styles.searchBoxCompact, styles.searchBoxOpen]}>
+            <Ionicons name="search" size={15} color={QuinckleColors.textPrimary} />
+            <TextInput
+              value={searchText}
+              onChangeText={setSearchText}
+              placeholder="Search tables…"
+              placeholderTextColor={QuinckleColors.textTertiary}
+              style={styles.searchInput}
+              autoFocus
+              returnKeyType="search"
+            />
+          </View>
+          <TouchableOpacity style={styles.refreshTableBtn} onPress={() => { setSearchText(''); setSearchOpen(false); }} activeOpacity={0.7} accessibilityLabel="Close search">
+            <Ionicons name="close" size={17} color={QuinckleColors.textPrimary} />
+          </TouchableOpacity>
+        </>
+      ) : (
+      <>
+      <View style={styles.controlsSpacer} />
+      <TouchableOpacity style={styles.refreshTableBtn} onPress={() => setSearchOpen(true)} activeOpacity={0.7} accessibilityLabel="Search tables">
+        <Ionicons name="search" size={16} color={QuinckleColors.textPrimary} />
+      </TouchableOpacity>
 
       <TouchableOpacity
         style={styles.refreshTableBtn}
@@ -2200,6 +2251,8 @@ export default function StaffDashboard() {
         </Text>
         <Ionicons name="chevron-down" size={13} color={QuinckleColors.textTertiary} />
       </TouchableOpacity>
+      </>
+      )}
     </>
   );
 
@@ -2219,67 +2272,23 @@ export default function StaffDashboard() {
         {/* One toolbar on the right: review, cash, menu. A single container
             gives every icon the same height and centre line; the menu sits
             at the edge where people reach for it. */}
-        <View style={styles.headerGroup}>
-          {/* Attendance — swipe to clock in/out, inside the venue only. */}
-          {myClock.enabled && (
-            <>
-              <TouchableOpacity
-                style={styles.headerGroupBtn}
-                onPress={() => setShowAttendance(true)}
-                activeOpacity={0.6}
-                accessibilityLabel={myClock.clockedInSince ? 'Attendance, clocked in' : 'Attendance, not clocked in'}
-              >
-                <Ionicons name="finger-print-outline" size={21} color={QuinckleColors.textPrimary} />
-                {!!myClock.clockedInSince && <View style={styles.clockedInDot} />}
-              </TouchableOpacity>
-              <View style={styles.headerGroupDivider} />
-            </>
+        <View style={styles.headerRight}>
+          {showAreaPicker && activeTab === 'tables' && (
+            <AreaPickerButton onPress={() => setAreaSheetOpen(true)} counts={areaCounts} />
           )}
-
-          {/* Google review card — only when the owner has set a review link. */}
-          {reviewTarget && (
-            <>
-              <TouchableOpacity
-                style={styles.headerGroupBtn}
-                onPress={() => setShowReview(true)}
-                activeOpacity={0.6}
-                accessibilityLabel="Ask for a Google review"
-              >
-                <Ionicons name="star-outline" size={21} color={QuinckleColors.textPrimary} />
-              </TouchableOpacity>
-              <View style={styles.headerGroupDivider} />
-            </>
-          )}
-
-          {/* Cash-collection: pending requests + today's history. The badge
-              counts unresolved requests. */}
-          <TouchableOpacity
-            style={styles.headerGroupBtn}
-            onPress={() => router.push('/(staff)/cash-collection')}
-            activeOpacity={0.6}
-            accessibilityLabel="Cash collection"
-          >
-            <Ionicons name="cash-outline" size={22} color={QuinckleColors.textPrimary} />
-            {pendingCashCount > 0 && (
-              <View style={styles.cashBadge}>
-                <Text style={styles.cashBadgeText}>
-                  {pendingCashCount > 9 ? '9+' : String(pendingCashCount)}
-                </Text>
-              </View>
-            )}
-          </TouchableOpacity>
-          <View style={styles.headerGroupDivider} />
-
-          {/* Profile and Menu live behind More, so the header carries one
-              nav affordance instead of two. */}
-          <TouchableOpacity
-            style={styles.headerGroupBtn}
-            onPress={() => router.push('/(staff)/more')}
-            activeOpacity={0.6}
-            accessibilityLabel="More"
-          >
-            <Ionicons name="menu" size={23} color={QuinckleColors.textPrimary} />
-          </TouchableOpacity>
+          {/* Attendance, the review card and cash collection live in More now;
+              ☰ carries a dot while cash requests wait. */}
+          <View style={styles.headerGroup}>
+            <TouchableOpacity
+              style={styles.headerGroupBtn}
+              onPress={() => router.push('/(staff)/more')}
+              activeOpacity={0.6}
+              accessibilityLabel={pendingCashCount > 0 ? `More, ${pendingCashCount} cash requests waiting` : 'More'}
+            >
+              <Ionicons name="menu" size={23} color={QuinckleColors.textPrimary} />
+              {pendingCashCount > 0 && <View style={styles.menuDot} />}
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
 
@@ -2847,6 +2856,13 @@ export default function StaffDashboard() {
         </BottomSheet>
       )}
 
+      <AreaPickerSheet visible={areaSheetOpen} onClose={() => setAreaSheetOpen(false)} counts={areaCounts} />
+      <TakeawayAreaSheet
+        visible={takeawayAreaAsk}
+        onClose={() => setTakeawayAreaAsk(false)}
+        onPick={() => { setTakeawayAreaAsk(false); openTakeawayOrder(); }}
+      />
+
       {myClock.enabled && (
         <AttendanceSheet
           visible={showAttendance}
@@ -3254,10 +3270,16 @@ const styles = StyleSheet.create({
   },
   // Inline in the tablet top bar, next to the burger icon — kept narrow so
   // it doesn't crowd out the avatar/cash icons on the right.
+  // Tablet top bar: room to type without squashing the buttons beside it.
   searchBoxCompact: {
-    flex: 0,
-    width: 220,
+    flex: 1,
+    minWidth: 200,
+    maxWidth: 360,
   },
+  searchBoxOpen: { borderColor: 'rgba(255,255,255,0.22)' },
+  controlsSpacer: { flex: 1 },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  menuDot: { position: 'absolute', top: 7, right: 9, width: 8, height: 8, borderRadius: 4, backgroundColor: QuinckleColors.danger, borderWidth: 1.5, borderColor: QuinckleColors.surface },
   searchInput: {
     flex: 1,
     color: QuinckleColors.textPrimary,
