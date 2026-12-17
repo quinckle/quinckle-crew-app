@@ -2594,55 +2594,49 @@ export default function StaffDashboard() {
                         {/* Dark inner card */}
                         <View style={styles.tableCard}>
                           <View style={styles.cardHeader}>
-                            <View>
-                              <View style={styles.titleRow}>
-                                <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={[styles.tableTitle, styles.titleShrink]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{item.displayName || `T${String(item.number).padStart(2, '0')}`}</Text>
-                                {/* QR: guests can order by scanning. Person: staff-only table. */}
-                                <Ionicons
-                                  name={item.qrOrdering === false ? 'person-outline' : 'qr-code-outline'}
-                                  size={11}
-                                  color={QuinckleColors.textTertiary}
-                                  style={styles.qrMark}
-                                  accessibilityLabel={item.qrOrdering === false ? 'Staff-only table' : 'Guests can order by QR'}
-                                />
-                              </View>
-                              {/* Occupied: seats sit under the number — the top-right corner is the timer notch. */}
-                              {isOccupied && (
-                                <View style={styles.seatsRowUnder}>
-                                  <Ionicons name="people-outline" size={11} color={QuinckleColors.textTertiary} />
-                                  <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.seatsText}>{item.seats} seats</Text>
+                            <View style={styles.titleShrink}>
+                              <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.tableTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{item.displayName || `T${String(item.number).padStart(2, '0')}`}</Text>
+                              {isOccupied && (item.groups?.length ?? 0) > 1 && (
+                                <View style={styles.groupsPill}>
+                                  <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.groupsPillText}>{item.groups!.length} groups</Text>
                                 </View>
                               )}
                             </View>
-                            {!isOccupied && (
-                              <View style={styles.seatsRow}>
-                                <Ionicons name="people-outline" size={11} color={QuinckleColors.textTertiary} />
-                                <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.seatsText}>{item.seats} seats</Text>
-                              </View>
-                            )}
                           </View>
                           <View style={styles.cardBottom}>
-                            {item.status === 'occupied' ? (
+                            {isOccupied ? (
                               // Right padding keeps the amount clear of the status notch.
                               <View style={styles.occupiedBottomLeftNotched}>
                                 <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.billAmount} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
                                   ₹{(item.billAmount ?? 0).toLocaleString()}
                                 </Text>
-                                {/* No "since 21:37" — the timer notch already says how the session stands.
-                                    Only a shared table gets a second line. */}
-                                {(item.groups?.length ?? 0) > 1 && (
-                                  <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.billSubtitle} numberOfLines={1}>
-                                    {item.groups!.length} groups
-                                  </Text>
-                                )}
-                              </View>
-                            ) : item.status === 'available' ? (
-                              <View style={styles.actionPrompt}>
-                                <Ionicons name="add" size={13} color={QuinckleColors.textTertiary} />
-                                <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.actionPromptText}>Start session</Text>
+                                <View style={styles.tableMeta}>
+                                  {/* Green QR: guests order by scanning. Red QR: staff-only table. */}
+                                  <Ionicons name="qr-code-outline" size={12} color={item.qrOrdering === false ? QuinckleColors.danger : QuinckleColors.success}
+                                    accessibilityLabel={item.qrOrdering === false ? 'Staff-only table' : 'Guests can order by QR'} />
+                                  <View style={styles.metaDot} />
+                                  <Ionicons name="people-outline" size={12} color={QuinckleColors.textTertiary} />
+                                  <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.metaText}>{item.seats}</Text>
+                                </View>
                               </View>
                             ) : (
-                              <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.actionPromptText}>Marked offline</Text>
+                              <View style={styles.freeBottomRow}>
+                                <View style={styles.tableMeta}>
+                                  {/* Green QR: guests order by scanning. Red QR: staff-only table. */}
+                                  <Ionicons name="qr-code-outline" size={12} color={item.qrOrdering === false ? QuinckleColors.danger : QuinckleColors.success}
+                                    accessibilityLabel={item.qrOrdering === false ? 'Staff-only table' : 'Guests can order by QR'} />
+                                  <View style={styles.metaDot} />
+                                  <Ionicons name="people-outline" size={12} color={QuinckleColors.textTertiary} />
+                                  <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.metaText}>{item.seats}</Text>
+                                </View>
+                                {item.status === 'available' ? (
+                                  <View style={styles.startPlus} accessibilityLabel="Start session">
+                                    <Ionicons name="add" size={17} color={QuinckleColors.textPrimary} />
+                                  </View>
+                                ) : (
+                                  <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.offlineText}>Offline</Text>
+                                )}
+                              </View>
                             )}
                           </View>
                         </View>
@@ -3475,9 +3469,15 @@ export default function StaffDashboard() {
 }
 
 const styles = StyleSheet.create({
-  titleRow: { flexDirection: 'row', alignItems: 'center' },
   titleShrink: { flexShrink: 1 },
-  qrMark: { marginLeft: 5, marginTop: 1 },
+  groupsPill: { alignSelf: 'flex-start', marginTop: 6, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, borderWidth: 1, borderColor: QuinckleColors.borderStrong },
+  groupsPillText: { fontSize: 11, fontWeight: '600', color: QuinckleColors.textSecondary },
+  tableMeta: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+  metaDot: { width: 3, height: 3, borderRadius: 1.5, backgroundColor: 'rgba(255,255,255,0.25)', marginHorizontal: 2 },
+  metaText: { fontSize: 11.5, fontWeight: '600', color: QuinckleColors.textTertiary, fontVariant: ['tabular-nums'] },
+  freeBottomRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  startPlus: { width: 30, height: 30, borderRadius: 15, borderWidth: 1, borderColor: QuinckleColors.borderStrong, backgroundColor: QuinckleColors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
+  offlineText: { fontSize: 11.5, fontWeight: '600', color: QuinckleColors.textTertiary },
   container: {
     flex: 1,
     paddingHorizontal: Spacing.lg,
