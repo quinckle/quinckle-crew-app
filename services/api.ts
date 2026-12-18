@@ -127,8 +127,12 @@ async function request<T>(
 // ── Crew Auth ─────────────────────────────────────────────────────────────────
 
 export const crewAuth = {
-  sendOtp: (phone: string) =>
-    request<{ message: string; expiresIn: number }>('POST', '/api/crew/auth/otp/request', { phone }),
+  // `channel` picks SMS or WhatsApp; the server falls back to the other if one
+  // fails and says which one carried the code (older servers omit both fields).
+  sendOtp: (phone: string, channel?: 'sms' | 'whatsapp') =>
+    request<{ success: boolean; data?: { message: string; expiresIn: number; channel?: 'sms' | 'whatsapp'; whatsappAvailable?: boolean } }>(
+      'POST', '/api/crew/auth/otp/request', channel ? { phone, channel } : { phone }
+    ),
 
   verifyOtp: async (phone: string, otp: string): Promise<{ crewToken: string; staff: StaffInfo }> => {
     const raw = await request<RawVerifyOtpResponse>('POST', '/api/crew/auth/otp/verify', { phone, otp });
