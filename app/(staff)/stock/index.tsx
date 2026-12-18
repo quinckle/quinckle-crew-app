@@ -36,6 +36,7 @@ import { CoverageRow, PriorityBanner } from '../../../components/stock/DishCover
 import { DishCard } from '../../../components/stock/DishCard';
 import { StockFilterSheet, type StockStateFilter } from '../../../components/stock/StockFilterSheet';
 import { DishFilterSheet, type DishFilter } from '../../../components/stock/DishFilterSheet';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 type Tab = 'materials' | 'dishes' | 'wastage';
 /** Only what the server understands — `7d` is its default branch. */
@@ -335,9 +336,9 @@ export default function StockScreen() {
                     <Text style={s.emptyAddText}>Add “{search.trim()}” as a new material</Text>
                   </TouchableOpacity>
                 ) : (
-                  <Text style={s.empty}>
-                    {filter === 'all' ? 'No materials yet.' : 'Nothing matches that filter.'}
-                  </Text>
+                  filter === 'all'
+                    ? <EmptyState title="No materials yet" body="Add the raw materials you buy, like milk, rice or oil." />
+                    : <Text style={s.empty}>Nothing matches that filter.</Text>
                 )
               }
               ListFooterComponent={

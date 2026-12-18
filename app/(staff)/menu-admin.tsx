@@ -30,6 +30,7 @@ import {
   type DineMenuCategory,
   type DineMenuItem,
 } from '@/services/menuAdmin';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 type Tab = 'items' | 'combos' | 'history';
 
@@ -250,7 +251,7 @@ export default function MenuAdminScreen() {
             </View>
           ))}
           {tab === 'items' && visibleCategories.length === 0 && !error && (
-            <Text style={styles.empty}>{q ? 'No items match.' : 'No items yet — add the first one.'}</Text>
+            q ? <Text style={styles.empty}>No items match.</Text> : <EmptyState title="No dishes yet" body="Add the first one with the + button." />
           )}
 
           {tab === 'combos' && visibleCombos.map((combo) => (

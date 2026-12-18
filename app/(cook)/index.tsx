@@ -45,6 +45,7 @@ import {
 } from '../../components/ui/KitchenTicketCard';
 import { KitchenSkeleton } from '../../components/ui/KitchenSkeleton';
 import { normalizeChannel, isOffPremise, channelLabel, locationLabel } from '../../constants/channel';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -590,29 +591,10 @@ export default function CookDashboard() {
             />
           )}
           ListEmptyComponent={
-            <View style={styles.emptyState}>
-              <View style={styles.emptyIconWrap}>
-                <Ionicons
-                  name={
-                    navTab === 'active'
-                      ? 'restaurant-outline'
-                      : 'time-outline'
-                  }
-                  size={32}
-                  color={QuinckleColors.textTertiary}
-                />
-              </View>
-              <Text style={styles.emptyTitle}>
-                {navTab === 'active'
-                  ? 'All caught up'
-                  : 'Nothing completed yet'}
-              </Text>
-              <Text style={styles.emptySubtitle}>
-                {navTab === 'active'
-                  ? 'New tickets will appear here as they come in.'
-                  : 'Orders served in the last 24 hours appear here.'}
-              </Text>
-            </View>
+            <EmptyState
+              title={navTab === 'active' ? 'All caught up' : 'Nothing completed yet'}
+              body={navTab === 'active' ? 'New tickets will appear here as they come in.' : 'Orders served in the last 24 hours appear here.'}
+            />
           }
           ListFooterComponent={
             navTab === 'completed' && completedHasMore ? (

@@ -13,6 +13,7 @@ import { ReasonChips } from '../../components/ui/ReasonSheet';
 import { useManagerApproval } from '../../components/ui/ManagerPinSheet';
 import { WAIVE_REASONS, isReasonComplete, toReasonPayload } from '../../constants/adjustmentReasons';
 import { isOffPremise, channelLabel, locationLabel as channelLocationLabel } from '../../constants/channel';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 function timeAgo(iso: string): string {
   const mins = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
@@ -162,10 +163,7 @@ export default function OutstandingScreen() {
           contentContainerStyle={{ padding: Spacing.lg, paddingBottom: insets.bottom + 40 }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={QuinckleColors.primary} />}
           ListEmptyComponent={
-            <View style={s.empty}>
-              <Ionicons name="checkmark-done-circle-outline" size={42} color={QuinckleColors.textTertiary} style={{ opacity: 0.5 }} />
-              <Text style={s.emptyText}>Nothing outstanding. Every table is settled.</Text>
-            </View>
+            <EmptyState title="Nothing outstanding" body="Every table is settled." />
           }
         />
       )}

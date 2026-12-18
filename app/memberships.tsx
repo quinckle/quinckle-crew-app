@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { crewMemberships, type CrewMembershipTier, type CrewMember } from '../services/api';
 import { QuinckleColors } from '../constants/Colors';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 export default function Memberships() {
   const insets = useSafeAreaInsets();
@@ -91,11 +92,7 @@ export default function Memberships() {
       {loading ? (
         <View style={styles.center}><LogoLoader label="Loading memberships" /></View>
       ) : tiers.length === 0 ? (
-        <View style={styles.center}>
-          <Ionicons name="ribbon-outline" size={34} color={QuinckleColors.textTertiary} />
-          <Text style={styles.emptyTitle}>No membership tiers yet</Text>
-          <Text style={styles.emptySub}>Ask the owner to create a tier from the web dashboard, then you can enrol customers here.</Text>
-        </View>
+        <EmptyState title={'No membership tiers yet'} body={'Ask the owner to create a tier from the web dashboard, then you can enrol customers here.'} />
       ) : (
         <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: insets.bottom + 40 }} keyboardShouldPersistTaps="handled">
           {/* Enrol form */}

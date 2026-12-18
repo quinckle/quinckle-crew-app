@@ -23,6 +23,7 @@ import {
   type CrewExpenseItem,
   type CrewExpensePaymentMethod,
 } from '../../services/api';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 const C = QuinckleColors;
 
@@ -140,11 +141,7 @@ export default function ExpensesScreen() {
         {loading ? (
           <LogoLoader label="Loading expenses" style={{ marginTop: 40 }} />
         ) : items.length === 0 ? (
-          <View style={styles.empty}>
-            <Ionicons name="receipt-outline" size={28} color={C.textTertiary} />
-            <Text style={styles.emptyTitle}>No expenses yet</Text>
-            <Text style={styles.emptySub}>Log petty cash and supplier payments from the floor.</Text>
-          </View>
+          <EmptyState title={'No expenses yet'} body={'Log petty cash and supplier payments from the floor.'} />
         ) : (
           items.map((e) => (
             <View key={e.id} style={styles.row}>

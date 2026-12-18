@@ -26,6 +26,7 @@ import { AlertProvider, useAlert } from '@/components/menu-admin/AppAlert';
 import { useAuth } from '@/context/AuthContext';
 import { CAP } from '@/constants/capabilities';
 import { BottomSheet } from '@/components/menu-admin/BottomSheet';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 function selectionLabel(min: number, max: number): string {
   if (min > 0) return `Required · choose ${min === max ? min : `${min}–${max}`}`;
@@ -322,11 +323,7 @@ function ModifierGroupsScreen() {
           {loading ? (
             <LogoLoader label="Loading add-ons" style={{ marginTop: Spacing.xxl }} />
           ) : groups.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Ionicons name="options-outline" size={32} color={QuinckleColors.textMuted} />
-              <Text style={styles.emptyTitle}>No modifier groups yet</Text>
-              <Text style={styles.emptySub}>Add size, toppings or add-on choices for this item.</Text>
-            </View>
+            <EmptyState title={'No modifier groups yet'} body={'Add size, toppings or add-on choices for this item.'} />
           ) : (
             groups.map((group, gi) => (
               <View key={group.id} style={[styles.groupCard, !group.isActive && styles.groupCardInactive]}>
