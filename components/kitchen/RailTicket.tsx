@@ -188,7 +188,7 @@ const st = StyleSheet.create({
   order: { color: C.textTertiary, fontSize: 12, marginTop: 3 },
   timer: { alignItems: 'flex-end', paddingTop: 3 },
   timerText: { fontSize: 24, lineHeight: 28, fontWeight: '700', letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
-  placedAt: { color: C.textTertiary, fontSize: 12, marginTop: 2, fontVariant: ['tabular-nums'] },
+  placedAt: { color: C.textSecondary, fontSize: 15, fontWeight: '600', marginTop: 2, fontVariant: ['tabular-nums'] },
   served: { color: C.textTertiary, fontSize: 13, fontWeight: '600', paddingTop: 9 },
   progress: { height: 3, borderRadius: 2, backgroundColor: C.border, overflow: 'hidden', marginTop: 14, marginBottom: Spacing.sm },
   progressFill: { height: '100%', backgroundColor: C.success },
