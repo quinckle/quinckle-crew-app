@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GhostButton } from '../components/device/DeviceUI';
 import { RailSkeleton } from '../components/kitchen/RailSkeleton';
 import { RailTicket, isReady } from '../components/kitchen/RailTicket';
+import { TicketMasonry } from '../components/kitchen/TicketMasonry';
 import { QuinckleColors as C, Radius, Spacing } from '../constants/Colors';
 import { useAuth } from '../context/AuthContext';
 import { useKitchenQueue } from '../hooks/useKitchenQueue';
@@ -18,6 +19,9 @@ import type { KitchenTicket } from '../services/api';
 
 type Tab = 'active' | 'ready' | 'completed';
 const TICKET_W = 288;
+// Rough RailTicket height before it is measured: head, rows, and the button in Dual channel.
+const estimateHeight = (t: KitchenTicket, withButton: boolean) =>
+  110 + t.items.length * 54 + (withButton ? 60 : 0);
 
 function Clock() {
   const [now, setNow] = useState(() => new Date());
@@ -35,7 +39,6 @@ export default function KitchenScreen() {
   const q = useKitchenQueue();
   const { loadCompleted } = q;
   const [tab, setTab] = useState<Tab>('active');
-  const [railHeight, setRailHeight] = useState(0);
   const narrow = width < 640;
 
   useEffect(() => {
@@ -63,18 +66,16 @@ export default function KitchenScreen() {
     { key: 'completed', label: 'Completed' },
   ];
 
-  const renderTicket = ({ item }: { item: KitchenTicket }) => (
-    <View style={narrow ? undefined : { width: TICKET_W }}>
-      <RailTicket
-        ticket={item}
-        number={active.indexOf(item) + 1}
-        tickable={q.dualChannel && shownTab !== 'completed'}
-        finished={shownTab === 'completed'}
-        maxHeight={narrow ? undefined : railHeight || undefined}
-        onToggleItem={(itemId, next) => q.toggleItem(item.order_id, itemId, next)}
-        onMarkAll={() => q.markAllReady(item)}
-      />
-    </View>
+  const tickable = q.dualChannel && shownTab !== 'completed';
+  const ticket = (item: KitchenTicket) => (
+    <RailTicket
+      ticket={item}
+      number={active.indexOf(item) + 1}
+      tickable={tickable}
+      finished={shownTab === 'completed'}
+      onToggleItem={(itemId, next) => q.toggleItem(item.order_id, itemId, next)}
+      onMarkAll={() => q.markAllReady(item)}
+    />
   );
 
   const segment = (
@@ -121,7 +122,7 @@ export default function KitchenScreen() {
       </View>
       {narrow && segment}
 
-      <View style={st.body} onLayout={(e) => setRailHeight(Math.floor(e.nativeEvent.layout.height - insets.bottom - Spacing.lg))}>
+      <View style={st.body}>
         {rows === null ? (
           q.failed ? (
             <View style={st.center}>
@@ -129,7 +130,7 @@ export default function KitchenScreen() {
               <Text style={st.emptyText}>Check the internet. It keeps trying by itself.</Text>
               <View style={st.retry}><GhostButton label="Try again" onPress={q.retry} /></View>
             </View>
-          ) : <RailSkeleton narrow={narrow} width={width} ticketWidth={TICKET_W} />
+          ) : <RailSkeleton narrow={narrow} width={width} minColW={TICKET_W} />
         ) : rows.length === 0 ? (
           <View style={st.center}>
             <Text style={st.emptyTitle}>
@@ -138,16 +139,26 @@ export default function KitchenScreen() {
             {shownTab === 'active' && <Text style={st.emptyText}>New orders show up here by themselves.</Text>}
           </View>
         ) : (
-          <FlatList
-            key={narrow ? 'column' : 'rail'}
-            horizontal={!narrow}
-            data={rows}
-            keyExtractor={(t) => t.order_id}
-            renderItem={renderTicket}
-            contentContainerStyle={[st.list, !narrow && st.rail, { paddingBottom: insets.bottom + Spacing.lg }]}
-            showsHorizontalScrollIndicator={false}
-            showsVerticalScrollIndicator={false}
-          />
+          narrow ? (
+            <FlatList
+              data={rows}
+              keyExtractor={(t) => t.order_id}
+              renderItem={({ item }) => ticket(item)}
+              contentContainerStyle={[st.list, { paddingBottom: insets.bottom + Spacing.lg }]}
+              showsVerticalScrollIndicator={false}
+            />
+          ) : (
+            <TicketMasonry
+              data={rows}
+              keyOf={(t) => t.order_id}
+              estimate={(t) => estimateHeight(t, tickable)}
+              renderItem={ticket}
+              width={width}
+              minColW={TICKET_W}
+              paddingH={Spacing.xl}
+              paddingBottom={insets.bottom + Spacing.lg}
+            />
+          )
         )}
       </View>
     </View>
@@ -175,7 +186,6 @@ const st = StyleSheet.create({
   tabCount: { color: C.textTertiary, fontVariant: ['tabular-nums'] },
   body: { flex: 1 },
   list: { paddingHorizontal: Spacing.lg, gap: 14 },
-  rail: { paddingHorizontal: Spacing.xl, alignItems: 'flex-start' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.xl },
   emptyTitle: { color: C.textPrimary, fontSize: 18, fontWeight: '600', textAlign: 'center' },
   emptyText: { color: C.textSecondary, fontSize: 14, marginTop: 6, textAlign: 'center' },

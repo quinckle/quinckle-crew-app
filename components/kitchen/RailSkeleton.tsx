@@ -1,10 +1,12 @@
 /**
  * RailSkeleton — what the Kitchen device shows while the queue first loads.
- * Same footprint as RailTicket: a rail of tickets on a tablet, a column on a phone.
+ * Same footprint as RailTicket, in the same brick columns as TicketMasonry
+ * on a tablet, one column on a phone.
  */
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Skeleton } from '../ui/Skeleton';
+import { MASONRY_GAP, masonryColumns } from './TicketMasonry';
 import { QuinckleColors as C, Spacing } from '../../constants/Colors';
 
 const NAME_WIDTHS: `${number}%`[] = ['78%', '62%', '70%', '54%', '66%'];
@@ -31,14 +33,23 @@ function TicketSkeleton({ items }: { items: number }) {
   );
 }
 
-export function RailSkeleton({ narrow, width, ticketWidth }: { narrow: boolean; width: number; ticketWidth: number }) {
-  // Enough tickets to fill the rail edge to edge, so nothing pops in at the side.
-  const count = narrow ? 2 : Math.min(6, Math.max(1, Math.ceil((width - Spacing.xl * 2) / (ticketWidth + 14))));
+export function RailSkeleton({ narrow, width, minColW }: { narrow: boolean; width: number; minColW: number }) {
+  if (narrow) {
+    return (
+      <View style={[st.wrap, st.column]} accessibilityLabel="Loading orders">
+        <TicketSkeleton items={ITEM_COUNTS[0]} />
+        <TicketSkeleton items={ITEM_COUNTS[1]} />
+      </View>
+    );
+  }
+  // Two tickets a column, uneven, so it reads like the brick layout it turns into.
+  const { count, colW } = masonryColumns(width, Spacing.xl, minColW);
   return (
-    <View style={[st.wrap, narrow ? st.column : st.rail]} accessibilityLabel="Loading orders">
-      {Array.from({ length: count }).map((_, i) => (
-        <View key={i} style={narrow ? undefined : { width: ticketWidth }}>
-          <TicketSkeleton items={ITEM_COUNTS[i % ITEM_COUNTS.length]} />
+    <View style={[st.wrap, st.rail]} accessibilityLabel="Loading orders">
+      {Array.from({ length: count }).map((_, c) => (
+        <View key={c} style={[st.col, { width: colW }]}>
+          <TicketSkeleton items={ITEM_COUNTS[c % ITEM_COUNTS.length]} />
+          <TicketSkeleton items={ITEM_COUNTS[(c + 3) % ITEM_COUNTS.length]} />
         </View>
       ))}
     </View>
@@ -46,7 +57,8 @@ export function RailSkeleton({ narrow, width, ticketWidth }: { narrow: boolean; 
 }
 
 const st = StyleSheet.create({
-  wrap: { flex: 1, gap: 14, overflow: 'hidden' },
+  wrap: { flex: 1, gap: MASONRY_GAP, overflow: 'hidden' },
+  col: { gap: MASONRY_GAP },
   column: { paddingHorizontal: Spacing.lg },
   rail: { flexDirection: 'row', paddingHorizontal: Spacing.xl, alignItems: 'flex-start' },
   ticket: {
