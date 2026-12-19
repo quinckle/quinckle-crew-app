@@ -1,15 +1,11 @@
 /**
- * Kitchen tickets laid out like bricks: as many columns as fit across the
- * screen, and each next ticket (oldest first) drops into whichever column is
- * shortest, so cards of different heights sit snug under each other and the
- * screen scrolls down, not sideways.
- *
- * Every card is placed by position, not by column, so when one leaves the rest
- * glide to their new spots, even into another column.
+ * One card's place on the kitchen board (KitchenBoard): it sits at a position,
+ * glides when that changes, and shows "All served" before it leaves. Also the
+ * column maths the board and its skeleton share.
  */
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, Easing, Platform, StyleSheet, Text } from 'react-native';
 import { QuinckleColors as C } from '../../constants/Colors';
 
 export const MASONRY_GAP = 14;
@@ -48,7 +44,7 @@ function ServedCover() {
   );
 }
 
-function Slot({ x, y, width, leave, onHeight, onGone, children }: {
+export function Slot({ x, y, width, leave, onHeight, onGone, children }: {
   x: number; y: number; width: number; leave?: Leave;
   onHeight: (h: number) => void; onGone: () => void; children: React.ReactNode;
 }) {
@@ -104,63 +100,7 @@ function Slot({ x, y, width, leave, onHeight, onGone, children }: {
   );
 }
 
-export function TicketMasonry<T>({ data, keyOf, estimate, renderItem, width, minColW, paddingH, paddingBottom, leaving, onGone }: {
-  data: T[];
-  keyOf: (item: T) => string;
-  /** Height guess until a card has been measured, so the first layout is close. */
-  estimate: (item: T) => number;
-  renderItem: (item: T) => React.ReactNode;
-  width: number;
-  minColW: number;
-  paddingH: number;
-  paddingBottom: number;
-  /** Cards on their way out, and how. They keep their spot until gone. */
-  leaving?: Record<string, Leave>;
-  onGone?: (key: string) => void;
-}) {
-  const [heights, setHeights] = useState<Record<string, number>>({});
-  const { count, colW } = masonryColumns(width, paddingH, minColW);
-
-  // Oldest first, each into the shortest column (leftmost wins a tie).
-  const colH = new Array<number>(count).fill(0);
-  const spots = data.map((item) => {
-    let c = 0;
-    for (let i = 1; i < count; i++) if (colH[i] < colH[c] - 1) c = i;
-    const y = colH[c];
-    colH[c] += (heights[keyOf(item)] ?? estimate(item)) + MASONRY_GAP;
-    return { item, x: paddingH + c * (colW + MASONRY_GAP), y };
-  });
-  const height = Math.max(0, ...colH) - (data.length ? MASONRY_GAP : 0);
-
-  const measure = (key: string, h: number) =>
-    setHeights((prev) => (Math.abs((prev[key] ?? -1) - h) < 1 ? prev : { ...prev, [key]: h }));
-
-  return (
-    <ScrollView style={st.scroll} contentContainerStyle={{ paddingBottom }} showsVerticalScrollIndicator={false}>
-      <View style={{ height }}>
-        {spots.map(({ item, x, y }) => {
-          const key = keyOf(item);
-          return (
-            <Slot
-              key={key}
-              x={x}
-              y={y}
-              width={colW}
-              leave={leaving?.[key]}
-              onHeight={(h) => measure(key, h)}
-              onGone={() => onGone?.(key)}
-            >
-              {renderItem(item)}
-            </Slot>
-          );
-        })}
-      </View>
-    </ScrollView>
-  );
-}
-
 const st = StyleSheet.create({
-  scroll: { flex: 1 },
   slot: { position: 'absolute', left: 0, top: 0 },
   cover: {
     ...StyleSheet.absoluteFillObject, borderRadius: 18, backgroundColor: 'rgba(9,9,11,0.84)',

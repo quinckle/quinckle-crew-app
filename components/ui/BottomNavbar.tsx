@@ -16,9 +16,14 @@ interface BottomNavbarProps<K extends string> {
   activeTab:    K;
   onTabChange:  (tab: K) => void;
   tabs:         BottomNavTab<K>[];
+  /** A round button (NAV_BUTTON wide) beside the pill. The pill stays centred where there is room. */
+  side?:        React.ReactNode;
 }
 
 const BAR_H = 64;
+/** Size of a `side` button: as tall as the pill. */
+export const NAV_BUTTON = BAR_H;
+const SIDE_GAP = 10;
 const PAD = 6;
 /** Tablets: the pill stays a thumb-friendly width instead of spanning the screen. */
 const MAX_W = 460;
@@ -33,7 +38,7 @@ export function useBottomNavHeight(): number {
  * Floating pill bar, the same one as the Partner app (its FloatingTabBar):
  * a lighter highlight with an orange dash slides under the active tab.
  */
-export function BottomNavbar<K extends string>({ activeTab, onTabChange, tabs }: BottomNavbarProps<K>) {
+export function BottomNavbar<K extends string>({ activeTab, onTabChange, tabs, side }: BottomNavbarProps<K>) {
   const insets = useSafeAreaInsets();
   const [pillW, setPillW] = useState(0);
   const [keyboardUp, setKeyboardUp] = useState(false);
@@ -75,9 +80,11 @@ export function BottomNavbar<K extends string>({ activeTab, onTabChange, tabs }:
   if (keyboardUp || tabs.length === 0) return null;
 
   return (
-    <View style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, Spacing.md) }]}>
+    <View style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, Spacing.md) }, !!side && styles.wrapRow]}>
+      {/* Balances the button, so the pill is centred; gives way first on a phone. */}
+      {!!side && <View style={styles.balance} />}
       <View
-        style={styles.pill}
+        style={[styles.pill, !!side && styles.pillBeside]}
         accessibilityRole="tablist"
         onLayout={(e: LayoutChangeEvent) => setPillW(e.nativeEvent.layout.width)}
       >
@@ -131,6 +138,7 @@ export function BottomNavbar<K extends string>({ activeTab, onTabChange, tabs }:
           );
         })}
       </View>
+      {side}
     </View>
   );
 }
@@ -158,6 +166,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: PAD,
     overflow: 'hidden',
   },
+  wrapRow: { flexDirection: 'row', justifyContent: 'center' },
+  balance: { width: NAV_BUTTON + SIDE_GAP, flexShrink: 1000 },
+  pillBeside: { width: MAX_W, flexShrink: 1, marginRight: SIDE_GAP },
   highlight: {
     position: 'absolute',
     left: PAD,

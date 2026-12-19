@@ -1,7 +1,8 @@
 /**
  * What a Kitchen device opens to: the live order queue, no staff list, no PIN.
- * One tall ticket per order, oldest on the left; a single column on a phone.
+ * One ticket per order, oldest first; the round button groups them by table.
  */
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { router } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
@@ -12,8 +13,9 @@ import { GhostButton } from '../components/device/DeviceUI';
 import { HomeLogo } from '../components/splash/HomeLogo';
 import { BottomNavbar, useBottomNavHeight, type BottomNavTab } from '../components/ui/BottomNavbar';
 import { RailSkeleton } from '../components/kitchen/RailSkeleton';
-import { RailTicket, isReady } from '../components/kitchen/RailTicket';
-import { TicketMasonry } from '../components/kitchen/TicketMasonry';
+import { RailTicket, isReady, ticketPlace } from '../components/kitchen/RailTicket';
+import { KitchenBoard, type BoardView } from '../components/kitchen/KitchenBoard';
+import { ViewButton } from '../components/kitchen/ViewButton';
 import { QuinckleColors as C, Spacing } from '../constants/Colors';
 import { useAuth } from '../context/AuthContext';
 import { useKitchenQueue } from '../hooks/useKitchenQueue';
@@ -30,7 +32,11 @@ const TAB_ICON: Record<Tab, [BottomNavTab['icon'], BottomNavTab['icon']]> = {
   ready: ['checkmark-circle-outline', 'checkmark-circle'],
   completed: ['receipt-outline', 'receipt'],
 };
+/** Orders | tables, remembered on this tablet. */
+const VIEW_KEY = 'quinckle:kitchen_view';
 const TICKET_W = 288;
+// One party's orders belong together; an older server sends only the table.
+const partyOf = (t: KitchenTicket) => t.session_id ?? ticketPlace(t);
 // Rough RailTicket height before it is measured: head, rows, and the button in Dual channel.
 const estimateHeight = (t: KitchenTicket, withButton: boolean) =>
   110 + t.items.length * 54 + (withButton ? 60 : 0);
@@ -55,6 +61,11 @@ export default function KitchenScreen() {
   useKitchenPrinting({ ready: q.ready, channel: q.channel, live: q.live, venueName: q.venueName });
   const [tab, setTab] = useState<Tab>('active');
   const narrow = width < 640;
+  const [view, setView] = useState<BoardView>('orders');
+  useEffect(() => {
+    AsyncStorage.getItem(VIEW_KEY).then((v) => { if (v === 'tables') setView('tables'); }).catch(() => {});
+  }, []);
+  const changeView = (v: BoardView) => { setView(v); AsyncStorage.setItem(VIEW_KEY, v).catch(() => {}); };
 
   useEffect(() => {
     if (!device) router.replace('/login');
@@ -78,9 +89,6 @@ export default function KitchenScreen() {
   // Served orders show "All served" and fade before they go; Completed never animates.
   const board = useLeavingTickets(shownTab === 'completed' ? null : queue, shownTab);
   const rows = shownTab === 'completed' ? q.completed : board.shown;
-  // A leaving ticket is no longer in the queue; it keeps the number it had.
-  const numbers = useRef(new Map<string, number>());
-  active.forEach((t, i) => numbers.current.set(t.order_id, i + 1));
   const tabs: { key: Tab; label: string; count?: number }[] = [
     { key: 'active', label: 'Active', count: active.length },
     ...(q.dualChannel ? [{ key: 'ready' as const, label: 'Ready', count: ready.length }] : []),
@@ -88,10 +96,10 @@ export default function KitchenScreen() {
   ];
 
   const tickable = q.dualChannel && shownTab !== 'completed';
-  const ticket = (item: KitchenTicket) => (
+  const ticket = (item: KitchenTicket, inTable: boolean) => (
     <RailTicket
       ticket={item}
-      number={numbers.current.get(item.order_id) ?? 0}
+      inTable={inTable}
       tickable={tickable}
       lateTimes={q.lateTimes}
       finished={shownTab === 'completed'}
@@ -117,10 +125,13 @@ export default function KitchenScreen() {
         <View style={st.title}>
           <HomeLogo height={34} />
         </View>
-        <View style={st.names}>
-          <Text style={st.venue} numberOfLines={1}>{q.venueName}</Text>
-          <Text style={st.device} numberOfLines={1}>{q.deviceName}</Text>
-        </View>
+        {/* A phone has no room between the logo and the menu. */}
+        {!narrow && (
+          <View style={st.names}>
+            <Text style={st.venue} numberOfLines={1}>{q.venueName}</Text>
+            <Text style={st.device} numberOfLines={1}>{q.deviceName}</Text>
+          </View>
+        )}
         <View style={st.right}>
           {(q.tickets !== null || q.failed) && (
             <View style={st.live}>
@@ -128,7 +139,7 @@ export default function KitchenScreen() {
               <Text style={st.liveText}>{q.live ? 'Live' : 'Reconnecting'}</Text>
             </View>
           )}
-          <Clock />
+          {!narrow && <Clock />}
           <TouchableOpacity style={st.menuBtn} onPress={() => menuRef.current?.open()} activeOpacity={0.6}
             accessibilityRole="button" accessibilityLabel="Menu">
             <Ionicons name="menu" size={25} color={C.textPrimary} />
@@ -153,8 +164,15 @@ export default function KitchenScreen() {
             {shownTab === 'active' && <Text style={st.emptyText}>New orders show up here by themselves.</Text>}
           </View>
         ) : (
-          <TicketMasonry
+          <KitchenBoard
             data={rows}
+            view={shownTab === 'completed' ? 'orders' : view}
+            groupOf={partyOf}
+            groupTitle={(ts) => ticketPlace(ts[0])}
+            groupDetail={(ts) => {
+              const left = ts.flatMap((t) => t.items).filter((i) => (tickable ? i.item_status !== 'done' : !i.served)).length;
+              return `${ts.length} orders${left ? ` · ${left} to ${tickable ? 'make' : 'serve'}` : ''}`;
+            }}
             keyOf={(t) => t.order_id}
             estimate={(t) => estimateHeight(t, tickable)}
             renderItem={ticket}
@@ -167,7 +185,9 @@ export default function KitchenScreen() {
           />
         )}
       </View>
-      <BottomNavbar activeTab={shownTab} onTabChange={setTab} tabs={navTabs} />
+      <BottomNavbar activeTab={shownTab} onTabChange={setTab} tabs={navTabs}
+        side={<ViewButton view={view} onChange={changeView} disabled={shownTab === 'completed'} />}
+      />
     </MenuSlide>
   );
 }

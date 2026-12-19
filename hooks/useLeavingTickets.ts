@@ -10,7 +10,7 @@
  * line unserved stops leaving (or comes out of hiding) at once.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Leave } from '../components/kitchen/TicketMasonry';
+import type { Leave } from '../components/kitchen/TicketSlot';
 import type { KitchenTicket } from '../services/api';
 
 const allServed = (t: KitchenTicket) => t.items.length > 0 && t.items.every((i) => i.served === true);

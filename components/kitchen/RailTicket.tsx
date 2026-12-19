@@ -8,8 +8,13 @@ import * as Haptics from 'expo-haptics';
 import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { QuinckleColors as C, Radius, Spacing } from '../../constants/Colors';
-import { locationLabel } from '../../constants/channel';
+import { isOffPremise, locationLabel } from '../../constants/channel';
 import type { KitchenTicket, KitchenTicketItem } from '../../services/api';
+
+/** "T4", "T4 · G2" for a second party at the table (as on the KOT), "TK-23". */
+export const ticketPlace = (t: KitchenTicket) =>
+  locationLabel(t.channel, { token: t.pickup_token, tableNumber: t.table_number })
+  + (!isOffPremise(t.channel) && (t.party_slot ?? 1) > 1 ? ` · G${t.party_slot}` : '');
 
 export const isReady = (t: KitchenTicket) => t.items.length > 0 && t.items.every((i) => i.item_status === 'done');
 
@@ -101,10 +106,11 @@ function Item({ item, onToggle }: { item: KitchenTicketItem; onToggle?: () => vo
   );
 }
 
-export function RailTicket({ ticket, number, tickable, finished, maxHeight, lateTimes, onToggleItem, onMarkAll }: {
+export function RailTicket({ ticket, inTable, tickable, finished, maxHeight, lateTimes, onToggleItem, onMarkAll }: {
   ticket: KitchenTicket;
   lateTimes: LateTimes;
-  number: number;
+  /** Inside a table's card, which already says the table: head with the order instead. */
+  inTable?: boolean;
   /** Dual channel and still open: items can be ticked. */
   tickable: boolean;
   /** On the Completed tab. */
@@ -115,6 +121,7 @@ export function RailTicket({ ticket, number, tickable, finished, maxHeight, late
   onMarkAll: () => void;
 }) {
   const ready = tickable && isReady(ticket);
+  const no = ticket.order_number;
   const level = useLevel(ticket.placed_at, lateTimes, !!finished);
   const doneCount = ticket.items.filter((i) => i.item_status === 'done').length;
   const items = ticket.items.map((i) => (
@@ -134,11 +141,11 @@ export function RailTicket({ ticket, number, tickable, finished, maxHeight, late
           kitchen is done (ready) — then it is the waiter's wait, not the cook's. */}
       <View style={[st.head, !ready && !finished && HEAD_FILL[level]]}>
         <View style={st.headText}>
-          <Text style={st.table} numberOfLines={1} adjustsFontSizeToFit>
-            {locationLabel(ticket.channel, { token: ticket.pickup_token, tableNumber: ticket.table_number })}
+          <Text style={[st.table, inTable && st.tableInner]} numberOfLines={1} adjustsFontSizeToFit>
+            {inTable ? (no ? `Order #${no}` : 'Order') : ticketPlace(ticket)}
           </Text>
           <Text style={st.order}>
-            {finished ? '' : `Order #${number} · `}{ticket.items.length} {ticket.items.length === 1 ? 'item' : 'items'}
+            {inTable || !no ? '' : `Order #${no} · `}{ticket.items.length} {ticket.items.length === 1 ? 'item' : 'items'}
           </Text>
         </View>
         {finished ? <Text style={st.served}>Served</Text> : <Timer since={ticket.placed_at} color={LEVEL_COLOR[level]} />}
@@ -187,6 +194,8 @@ const st = StyleSheet.create({
   },
   headText: { flex: 1 },
   table: { color: C.textPrimary, fontSize: 30, lineHeight: 34, fontWeight: '800', letterSpacing: -1 },
+  // Same line height as `table`, so a card keeps its height when the view changes.
+  tableInner: { fontSize: 21, letterSpacing: -0.5 },
   order: { color: C.textTertiary, fontSize: 12, marginTop: 3 },
   timer: { alignItems: 'flex-end', paddingTop: 3 },
   timerText: { fontSize: 24, lineHeight: 28, fontWeight: '700', letterSpacing: -0.5, fontVariant: ['tabular-nums'] },

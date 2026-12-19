@@ -1,12 +1,12 @@
 /**
  * RailSkeleton — what the Kitchen device shows while the queue first loads.
- * Same footprint as RailTicket, in the same brick columns as TicketMasonry
+ * Same footprint as RailTicket, in the same brick columns as KitchenBoard
  * on a tablet, one column on a phone.
  */
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Skeleton } from '../ui/Skeleton';
-import { MASONRY_GAP, masonryColumns } from './TicketMasonry';
+import { MASONRY_GAP, masonryColumns } from './TicketSlot';
 import { QuinckleColors as C, Spacing } from '../../constants/Colors';
 
 const NAME_WIDTHS: `${number}%`[] = ['78%', '62%', '70%', '54%', '66%'];

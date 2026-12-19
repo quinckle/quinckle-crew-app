@@ -273,7 +273,7 @@ export const devApi = {
 // ── Kitchen (CHEF) ────────────────────────────────────────────────────────────
 
 export interface KitchenTicketItem { item_id: string; name: string; qty: number; note: string | null; modifiers_summary?: string | null; item_status: 'pending' | 'done'; served?: boolean; }
-export interface KitchenTicket { order_id: string; table_number: number; status: 'received' | 'preparing'; channel?: Channel; pickup_token?: string | null; session_ref?: string | null; ordered_by?: KotOrderedBy | null; placed_at: string; items: KitchenTicketItem[]; }
+export interface KitchenTicket { order_id: string; table_number: number; status: 'received' | 'preparing'; channel?: Channel; pickup_token?: string | null; session_ref?: string | null; /** The party; two parties at one table have two. */ session_id?: string | null; party_slot?: number; /** As printed on the KOT. */ order_number?: number | null; ordered_by?: KotOrderedBy | null; placed_at: string; items: KitchenTicketItem[]; }
 export interface KitchenCompletedPage { tickets: KitchenTicket[]; page: number; limit: number; hasMore: boolean; }
 
 export const kitchen = {
