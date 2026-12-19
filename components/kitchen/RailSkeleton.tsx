@@ -67,6 +67,6 @@ const st = StyleSheet.create({
   },
   head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: Spacing.md },
   headText: { flex: 1 },
-  gap: { height: Spacing.lg },
+  gap: { height: 22 }, // header padding + gap on RailTicket
   item: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, minHeight: 48, paddingVertical: 6 },
 });

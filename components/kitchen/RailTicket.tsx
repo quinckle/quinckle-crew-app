@@ -127,14 +127,12 @@ export function RailTicket({ ticket, number, tickable, finished, maxHeight, late
   return (
     <View style={[
       st.ticket,
-      level === 'warn' && st.ticketWarn,
-      level === 'late' && st.ticketLate,
       ready && st.ticketReady,
       maxHeight ? { maxHeight } : null,
     ]}>
-      {/* Seen from across the kitchen: a red strip along the top of a late order. */}
-      {level === 'late' && !ready && <View style={st.lateStrip} />}
-      <View style={st.head}>
+      {/* Seen from across the kitchen: the header turns yellow, then red. Not once the
+          kitchen is done (ready) — then it is the waiter's wait, not the cook's. */}
+      <View style={[st.head, !ready && level === 'warn' && st.headWarn, !ready && level === 'late' && st.headLate]}>
         <View style={st.headText}>
           <Text style={st.table} numberOfLines={1} adjustsFontSizeToFit>
             {locationLabel(ticket.channel, { token: ticket.pickup_token, tableNumber: ticket.table_number })}
@@ -178,11 +176,14 @@ const st = StyleSheet.create({
     backgroundColor: C.surface, borderWidth: 1, borderColor: C.border, borderRadius: 18,
     paddingHorizontal: 18, paddingTop: 18, paddingBottom: Spacing.lg, overflow: 'hidden',
   },
-  ticketWarn: { borderColor: C.warning },
-  ticketLate: { borderColor: C.danger },
-  lateStrip: { position: 'absolute', top: 0, left: 0, right: 0, height: 4, backgroundColor: C.danger },
+  // Flat fill, no gradient (crew UI rule); full card width under the rounded top.
+  headWarn: { backgroundColor: 'rgba(245,158,11,0.22)' },
+  headLate: { backgroundColor: 'rgba(239,68,68,0.24)' },
   ticketReady: { borderColor: C.successBorder },
-  head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: Spacing.md },
+  head: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: Spacing.md,
+    marginHorizontal: -18, marginTop: -18, paddingHorizontal: 18, paddingTop: 18, paddingBottom: 14,
+  },
   headText: { flex: 1 },
   table: { color: C.textPrimary, fontSize: 30, lineHeight: 34, fontWeight: '800', letterSpacing: -1 },
   order: { color: C.textTertiary, fontSize: 12, marginTop: 3 },
@@ -190,9 +191,9 @@ const st = StyleSheet.create({
   timerText: { fontSize: 24, lineHeight: 28, fontWeight: '700', letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
   placedAt: { color: C.textSecondary, fontSize: 15, fontWeight: '600', marginTop: 2, fontVariant: ['tabular-nums'] },
   served: { color: C.textTertiary, fontSize: 13, fontWeight: '600', paddingTop: 9 },
-  progress: { height: 3, borderRadius: 2, backgroundColor: C.border, overflow: 'hidden', marginTop: 14, marginBottom: Spacing.sm },
+  progress: { height: 3, borderRadius: 2, backgroundColor: C.border, overflow: 'hidden', marginTop: 12, marginBottom: Spacing.sm },
   progressFill: { height: '100%', backgroundColor: C.success },
-  gap: { height: Spacing.lg },
+  gap: { height: Spacing.sm },
   scroll: { flexShrink: 1, flexGrow: 0 },
   item: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, minHeight: 48, paddingVertical: 6 },
   tick: { width: 28, height: 28, borderRadius: 14, borderWidth: 2, borderColor: C.borderStrong, alignItems: 'center', justifyContent: 'center' },
