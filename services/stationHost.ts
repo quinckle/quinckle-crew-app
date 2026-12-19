@@ -10,6 +10,7 @@
 import { API_BASE_URL } from '../constants/env';
 import { subscribeChannel } from './realtime';
 import { httpFetch } from './httpClient';
+import { stationUrl, type StationPass } from './station';
 
 type StationBridge = {
   configure(cfg: { apiBase: string; deviceToken: string }): Promise<unknown>;
@@ -26,9 +27,11 @@ function bridge(): StationBridge | null {
 const SESSION_EVENTS = [
   'new_order', 'session_started', 'session_ended', 'session_moved', 'session_merged',
   'payment_confirmed', 'cash_payment_collected', 'bill_printed',
+  // So the kitchen's screen carries on exactly where it was.
+  'item_served', 'item_ready', 'item_bumped', 'order_served',
 ];
 /** What the menu or settings copy depends on. */
-const MENU_EVENTS = ['menu_updated', 'menu_availability', 'menu_stale', 'payment_methods_updated'];
+const MENU_EVENTS = ['kot_autoprint_changed', 'print_settings_changed', 'menu_updated', 'menu_availability', 'menu_stale', 'payment_methods_updated'];
 
 let stopEvents: (() => void) | null = null;
 
@@ -57,6 +60,11 @@ export function syncStationHost(deviceToken: string | null, restaurantId: string
  * Wi-Fi itself down (the Wi-Fi address disappears with it). Asks the station
  * on this machine directly, so it works with no network at all.
  */
+/** Where this device reaches the station: the PC itself uses its own machine. */
+export async function stationBase(p: StationPass): Promise<string> {
+  return (await hostIsStation(p.lanPort!)) ? `http://127.0.0.1:${p.lanPort}` : stationUrl(p, '');
+}
+
 let selfCheck: { at: number; yes: boolean } | null = null;
 export async function hostIsStation(port: number): Promise<boolean> {
   if (!bridge()) return false;

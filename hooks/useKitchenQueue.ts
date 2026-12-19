@@ -4,14 +4,17 @@
  * Nobody is signed in on it: the device's own token is swapped for a short pass
  * that opens the queue and nothing else. The pass is renewed here, never by
  * sending the cook to a sign-in screen. Live updates are pushes, not polling.
+ * When the venue has no internet, all of it comes from the main station PC.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useAuth } from '../context/AuthContext';
-import { crewDevice, kitchen, setCrewToken, type KitchenTicket } from '../services/api';
+import { crewDevice, crewStation, kitchen, setCrewToken, type KitchenTicket } from '../services/api';
 import { setRealtimeAuth, subscribeChannel, watchConnection } from '../services/realtime';
 import { announceNewOrders } from '../services/voiceAlerts';
 import { play } from '../services/sound';
+import { refreshStationPass, useStation } from '../services/station';
+import { startStationLink } from '../services/stationLink';
 import { useResyncOnReturn } from './useResyncOnReturn';
 
 const RENEW_MS = 12 * 60 * 60 * 1000; // the pass lasts 24 h
@@ -42,7 +45,22 @@ export function useKitchenQueue() {
     setCrewToken(r.token);
     setRealtimeAuth(r.token, `device:${device.id}`);
     openedAt.current = Date.now();
-  }, [deviceToken, device]);
+    // And a pass for the main station, so the queue carries on without internet.
+    if (venueId) void refreshStationPass(venueId, () => crewStation.pass(), true);
+  }, [deviceToken, device, venueId]);
+
+  // With no internet the main station has the queue. A tablet switched on in
+  // the middle of an outage opens straight to it, with the pass it kept.
+  const onStation = useStation().servingSince !== null;
+  useEffect(() => {
+    if (!deviceToken || !venueId) return;
+    return startStationLink(() => refreshStationPass(venueId, () => crewStation.pass(), true));
+  }, [deviceToken, venueId]);
+  useEffect(() => {
+    if (onStation) setOpened(true);
+    // Opened during the outage: it still needs its cloud pass.
+    else if (opened && openedAt.current === 0) setOpened(false);
+  }, [onStation, opened]);
 
   /** Runs a queue call; if the pass ran out, gets a new one and tries once more. */
   const withPass = useCallback(async <T,>(call: () => Promise<T>): Promise<T> => {

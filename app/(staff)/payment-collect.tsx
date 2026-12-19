@@ -38,7 +38,7 @@ import { playPaymentSuccess } from '../../services/sound';
 import { getHandoverOnCollect, setHandoverOnCollect } from '../../services/takeawayHandover';
 import { QuinckleColors, Radius, Spacing } from '../../constants/Colors';
 import { PAYMENT_HUES } from '../../constants/paymentMethods';
-import { getConnectivity } from '../../stores/connectivity';
+import { cloudIsTill } from '../../services/stationLink';
 import { isOffPremise, channelLabel, normalizeChannel, locationLabel as channelLocationLabel } from '../../constants/channel';
 
 function buildUpiUri(vpa: string, merchantName: string, amount: number): string {
@@ -271,7 +271,7 @@ export default function PaymentCollectScreen() {
     onScreen.current = true;
     // No internet: the main station takes the payment, and "waiting for
     // payment" only matters to other devices online. Go straight to the bill.
-    if (!getConnectivity().online) {
+    if (!cloudIsTill()) {
       void syncSessionDue().then(() => { if (onScreen.current) setRequesting(false); });
       return;
     }
@@ -374,7 +374,7 @@ export default function PaymentCollectScreen() {
     if (!sessionId) return;
     let alive = true;
     // No internet: the e-bill can't go out anyway; don't wait on the count.
-    if (!getConnectivity().online) { setEbillRead(true); return () => { alive = false; }; }
+    if (!cloudIsTill()) { setEbillRead(true); return () => { alive = false; }; }
     crewEbill.summary()
       .then(c => { if (alive && c?.enabled && c?.configured) setEbillCredits(c); })
       .catch(() => { /* not offered */ })
@@ -413,7 +413,7 @@ export default function PaymentCollectScreen() {
     const restaurantId = staffInfo?.restaurantId;
     const fallbackVpa = normalizeOptionalText(params.upiVpa);
     const fallbackName = normalizeOptionalText(params.upiName);
-    if (!restaurantId || !getConnectivity().online) {
+    if (!restaurantId || !cloudIsTill()) {
       // No internet: the UPI id the table screen passed in is enough.
       setPartnerUpi({ vpa: fallbackVpa, merchantName: fallbackName });
       setIsLoadingUpi(false);

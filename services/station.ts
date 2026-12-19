@@ -4,10 +4,12 @@
  *
  * While online, a signed-in device keeps a station pass: a signed note from
  * the cloud saying "this staffer, this venue, until <date>", plus the
- * station's Wi-Fi address. When stores/connectivity says the internet is gone,
- * services/api.ts sends the billing calls the station can answer to the
- * station instead of the cloud, with that pass. Everything else waits for the
- * internet as before.
+ * station's Wi-Fi address. Devices follow the PC, not their own connection:
+ * when the PC says it is the till (services/stationLink.ts), services/api.ts
+ * sends what the station can do there, with that pass, even from a phone that
+ * still has mobile data. Otherwise that phone's orders would sit in the cloud
+ * where a kitchen without internet can't see them. Everything else waits for
+ * the internet as before.
  *
  * Kept in AsyncStorage (not SecureStore): the pass only works on the venue's
  * Wi-Fi, against a station that checks the signature, for 14 days.
@@ -31,14 +33,20 @@ export type StationPass = {
 let current: StationPass | null = null;
 let loaded = false;
 let reachable: boolean | null = null;
+/** When the PC took over as the till (ms), or null while the cloud is. */
+let servingSince: number | null = null;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
+
+export type StationCall = { method: 'GET' | 'POST' | 'DELETE'; path: string };
+/** The cloud uses PATCH for these, the station POST. */
+const ANY = '*';
 
 /**
  * Cloud path → station path, for what the station can do offline. Anything
  * not listed needs the internet.
  */
-const ROUTES: Array<[method: string, cloud: RegExp, station: (m: RegExpMatchArray) => string]> = [
+const ROUTES: Array<[method: string, cloud: RegExp, station: (m: RegExpMatchArray) => string, as?: StationCall['method']]> = [
   ['GET', /^\/api\/crew\/tables$/, () => '/v1/tables'],
   ['POST', /^\/api\/crew\/sessions$/, () => '/v1/sessions'],
   ['GET', /^\/api\/crew\/sessions\/([^/?]+)\/bill$/, (m) => `/v1/sessions/${m[1]}/bill`],
@@ -47,7 +55,30 @@ const ROUTES: Array<[method: string, cloud: RegExp, station: (m: RegExpMatchArra
   ['DELETE', /^\/api\/crew\/sessions\/([^/?]+)$/, (m) => `/v1/sessions/${m[1]}`],
   ['POST', /^\/api\/crew\/orders$/, () => '/v1/orders'],
   ['POST', /^\/api\/crew\/payments\/collect-session$/, () => '/v1/payments/collect-session'],
+  ['POST', /^\/api\/crew\/payments\/collect$/, () => '/v1/payments/collect'],
+  ['GET', /^\/api\/crew\/orders\/(active|takeaway)$/, (m) => `/v1/orders/${m[1]}`],
+  ['GET', /^\/api\/crew\/orders\/([^/]+)\/payment-context$/, (m) => `/v1/orders/${m[1]}/payment-context`],
+  ['POST', /^\/api\/crew\/orders\/([^/]+)\/handover$/, (m) => `/v1/orders/${m[1]}/handover`],
+  [ANY, /^\/api\/crew\/orders\/([^/]+)\/cancel$/, (m) => `/v1/orders/${m[1]}/cancel`, 'POST'],
+  [ANY, /^\/api\/crew\/orders\/([^/]+)\/items\/([^/]+)\/(serve|serve\/undo|cancel)$/, (m) => `/v1/orders/${m[1]}/items/${m[2]}/${m[3]}`, 'POST'],
+  ['POST', /^\/api\/crew\/takeaway\/session$/, () => '/v1/takeaway/session'],
+  ['GET', /^\/api\/kitchen\/orders$/, () => '/v1/kitchen/orders'],
+  ['GET', /^\/api\/kitchen\/orders\/completed$/, () => '/v1/kitchen/completed'],
+  ['PATCH', /^\/api\/kitchen\/orders\/([^/]+)\/items\/([^/]+)\/status$/, (m) => `/v1/kitchen/orders/${m[1]}/items/${m[2]}/status`, 'POST'],
+  ['GET', /^\/api\/crew\/printers$/, () => '/v1/printers'],
+  ['GET', /^\/api\/crew\/print\/(status|pending|unprinted)$/, (m) => `/v1/print/${m[1]}`],
+  ['POST', /^\/api\/crew\/print\/(ack|nudge|reprint|bill|bill-ack)$/, (m) => `/v1/print/${m[1]}`],
 ];
+
+/**
+ * Changes to tables and bills that only the cloud can make. While the PC is
+ * the till these must not slip through to the cloud from a phone with mobile
+ * data: the two would then disagree about the same bill.
+ */
+const TILL_WRITES = /^\/api\/crew\/(sessions|orders|payments|tables|takeaway|loyalty|print\/pair)(\/|$)/;
+export function needsCloudTill(method: string, path: string): boolean {
+  return method !== 'GET' && servingSince !== null && TILL_WRITES.test(path.split('?')[0]);
+}
 
 /** Plain-language reasons for the station's refusals. */
 const MESSAGES: Record<string, string> = {
@@ -59,16 +90,28 @@ const MESSAGES: Record<string, string> = {
   BILL_NOT_SETTLED: 'Take payment before freeing the table.',
   AMOUNT_MISMATCH: 'Amounts must add up to what the table owes.',
   DUE_NEEDS_INTERNET: 'Due (khata) needs the internet.',
+  CANCEL_AFTER_BILL: 'The bill is already printed. Cancelling now needs the internet.',
+  ORDER_ALREADY_PAID: 'This order is already paid.',
+  ITEM_CANCELLED: 'That item was already cancelled.',
+  ORDER_CANCELLED: 'That order was already cancelled.',
+  UNDO_EXPIRED: 'Too late to undo.',
+  UNDO_STALE: 'This item was changed on another device.',
+  NOTHING_TO_UNDO: 'Nothing to undo here.',
+  PAYMENT_NOT_COLLECTED: 'Take payment before handing over.',
+  TAKEAWAY_DISABLED: 'Takeaway is switched off.',
+  NO_BILL_PRINTER: 'No invoice printer is set up.',
+  PRINTER_NO_HOST: 'The invoice printer is not connected to any device.',
+  SESSION_CLOSED: 'This bill is already closed.',
   NO_SNAPSHOT: 'The main station has no menu yet.',
   OFFLINE_TOO_LONG: 'No internet for 10 days. Finish open bills; new tables need the internet.',
 };
 
-export function stationRoute(method: string, path: string): string | null {
-  const bare = path.split('?')[0];
-  for (const [m, re, to] of ROUTES) {
-    if (m !== method) continue;
+export function stationRoute(method: string, path: string): StationCall | null {
+  const [bare, query] = path.split('?');
+  for (const [m, re, to, as] of ROUTES) {
+    if (m !== method && m !== ANY) continue;
     const hit = bare.match(re);
-    if (hit) return to(hit);
+    if (hit) return { method: as ?? (method as StationCall['method']), path: to(hit) + (query ? `?${query}` : '') };
   }
   return null;
 }
@@ -97,6 +140,28 @@ export function markStationReachable(ok: boolean): void {
   if (reachable === ok) return;
   reachable = ok;
   emit();
+}
+
+/** Is the PC the till right now? */
+export function stationServing(): boolean {
+  return servingSince !== null && !!usableStation();
+}
+export function setStationServing(on: boolean): void {
+  if (on === (servingSince !== null)) return;
+  servingSince = on ? Date.now() : null;
+  if (__DEV__) console.log(`[station] till: ${on ? 'the main station' : 'the cloud'}`);
+  emit();
+}
+
+/** The PC moved to another Wi-Fi address (found again by stationLink). */
+export function setStationAddress(lanAddress: string): void {
+  if (!current || current.lanAddress === lanAddress) return;
+  current = { ...current, lanAddress };
+  void AsyncStorage.setItem(KEY, JSON.stringify(current)).catch(() => {});
+}
+
+export function subscribeStation(l: () => void): () => void {
+  return subscribe(l);
 }
 
 export async function loadStationPass(): Promise<void> {
@@ -150,15 +215,19 @@ export async function refreshStationPass(
 export async function clearStationPass(): Promise<void> {
   current = null;
   reachable = null;
+  servingSince = null;
   await AsyncStorage.removeItem(KEY).catch(() => {});
   emit();
 }
 
-export type StationState = { available: boolean; reachable: boolean | null };
-let snapshot: StationState = { available: false, reachable: null };
+export type StationState = { available: boolean; reachable: boolean | null; servingSince: number | null };
+let snapshot: StationState = { available: false, reachable: null, servingSince: null };
 function getState(): StationState {
   const available = !!usableStation();
-  if (snapshot.available !== available || snapshot.reachable !== reachable) snapshot = { available, reachable };
+  const since = available ? servingSince : null;
+  if (snapshot.available !== available || snapshot.reachable !== reachable || snapshot.servingSince !== since) {
+    snapshot = { available, reachable, servingSince: since };
+  }
   return snapshot;
 }
 function subscribe(l: () => void) {

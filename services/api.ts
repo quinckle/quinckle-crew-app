@@ -4,8 +4,11 @@ import { notifyOrderPlaced } from './deviceSignals';
 import type { KotOrderedBy } from './kotTemplate';
 import { API_BASE_URL } from '../constants/env';
 import { getConnectivity, reportNetworkFailure, reportNetworkOk } from '../stores/connectivity';
-import { markStationReachable, stationError, stationRoute, stationUrl, usableStation } from './station';
-import { hostIsStation } from './stationHost';
+import {
+  markStationReachable, needsCloudTill, setStationServing, stationError, stationRoute, stationServing, usableStation, type StationCall,
+} from './station';
+import { stationBase } from './stationHost';
+import { lanFetch } from './lan';
 import type { CancelReason } from '../constants/adjustmentReasons';
 import type { LivenessTelemetry } from './face';
 import type { Channel } from '../constants/channel';
@@ -62,35 +65,40 @@ interface RawCrewBypassResponse {
 // ── HTTP client ───────────────────────────────────────────────────────────────
 
 const STATION_TIMEOUT_MS = 8000;
+const newRequestId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
-/** One call to the main station on the Wi-Fi, with this staffer's pass. */
-async function stationRequest<T>(method: string, path: string, body?: object): Promise<T> {
+/**
+ * One call to the main station on the Wi-Fi, with this device's pass. A lost
+ * answer is asked for once more; the request id makes the station repeat its
+ * first answer rather than place a second order.
+ */
+async function stationRequest<T>(call: StationCall, body?: object, extraHeaders?: Record<string, string>): Promise<T> {
   const p = usableStation();
   if (!p) throw stationError('BAD_PASS', 401);
-  // The station PC itself talks to its own station on this machine.
-  const url = (await hostIsStation(p.lanPort!)) ? `http://127.0.0.1:${p.lanPort}${path}` : stationUrl(p, path);
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let res: Response;
-  try {
-    res = await Promise.race([
-      httpFetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json', 'X-Station-Pass': p.pass },
-        body: body ? JSON.stringify(body) : undefined,
-      }),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), STATION_TIMEOUT_MS); }),
-    ]);
-  } catch (e) {
-    if (__DEV__) console.log(`[station] ${method} ${url} did not answer: ${(e as Error)?.message}`);
+  const url = `${await stationBase(p)}${call.path}`;
+  const headers = { ...(extraHeaders ?? {}), 'X-Station-Pass': p.pass, ...(call.method === 'GET' ? {} : { 'X-Request-Id': newRequestId() }) };
+  let res: { status: number; json: any } | null = null;
+  for (let attempt = 0; attempt < 2 && !res; attempt++) {
+    try {
+      res = await lanFetch(url, { method: call.method, headers, body: body ? JSON.stringify(body) : undefined, timeoutMs: STATION_TIMEOUT_MS });
+    } catch (e) {
+      if (__DEV__) console.log(`[station] ${call.method} ${url} did not answer: ${(e as Error)?.message}`);
+    }
+  }
+  if (!res) {
     markStationReachable(false);
-    throw new Error('No internet, and the main station is not answering. Check the Wi-Fi.');
-  } finally {
-    if (timer) clearTimeout(timer);
+    const err = new Error('The main station is not answering. Check the Wi-Fi.') as Error & { code?: string; station?: true };
+    err.code = 'STATION_UNREACHABLE';
+    err.station = true;
+    throw err;
   }
   markStationReachable(true);
-  const json = await res.json().catch(() => null);
-  if (__DEV__) console.log(`[station] ${method} ${url} -> ${res.status}${json?.error ? ` ${json.error}` : ''}`);
-  if (!res.ok || json?.ok === false) throw stationError(json?.error, res.status);
+  const json = res.json;
+  if (__DEV__) console.log(`[station] ${call.method} ${url} -> ${res.status}${json?.error ? ` ${json.error}` : ''}`);
+  // It does not just listen, it did something: the PC is the till.
+  // (A refused pass says nothing about who the till is.)
+  if (res.status !== 401) setStationServing(json?.error !== 'USE_CLOUD');
+  if (res.status >= 400 || json?.ok === false) throw stationError(json?.error, res.status);
   return json as T;
 }
 
@@ -104,14 +112,22 @@ async function request<T>(
   const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(extraHeaders ?? {}) };
   if (useAuth && _crewToken) headers['Authorization'] = `Bearer ${_crewToken}`;
 
-  // No internet: what the venue's main station can do goes there (services/station.ts).
+  // The venue's PC is the till (or this device has no internet): what the
+  // station can do goes there (services/station.ts).
   const toStation = useAuth ? stationRoute(method, path) : null;
-  if (toStation && __DEV__ && !getConnectivity().online) {
-    const p = usableStation();
-    console.log(`[station] offline ${method} ${path} -> ${p ? `station ${p.lanAddress}:${p.lanPort}` : 'NO usable pass'}`);
+  const online = getConnectivity().online;
+  if (toStation && (stationServing() || !online) && usableStation()) {
+    try {
+      return await stationRequest<T>(toStation, body, extraHeaders);
+    } catch (e) {
+      // Safe to go to the cloud: the PC just handed back (it did nothing), or
+      // this was only a read.
+      const code = (e as { code?: string }).code;
+      if (!online || !(code === 'USE_CLOUD' || (code === 'STATION_UNREACHABLE' && method === 'GET'))) throw e;
+    }
   }
-  if (toStation && !getConnectivity().online && usableStation()) {
-    return stationRequest<T>(method, toStation, body);
+  if (!toStation && useAuth && needsCloudTill(method, path)) {
+    throw new Error("This needs the internet. It works again when the venue's internet is back.");
   }
 
   let res: Response;
@@ -128,7 +144,7 @@ async function request<T>(
     // can still reach the cloud, and then the original failure stands.
     if (toStation && usableStation()) {
       try {
-        return await stationRequest<T>(method, toStation, body);
+        return await stationRequest<T>(toStation, body, extraHeaders);
       } catch (stationErr) {
         if ((stationErr as { code?: string }).code !== 'USE_CLOUD' && (stationErr as { station?: true }).station) throw stationErr;
       }
@@ -2257,6 +2273,8 @@ export const printerApi = {
     /** One, all, or a chosen subset of invoice printers. Absent → venue default. */
     printerIds?: string[];
     upiOmitAmount?: boolean;
+    /** Only used by the main station: names, GSTIN, UPI. It puts in its own amounts. */
+    bill?: unknown;
   }) =>
     request<{
       success: true;
@@ -2272,7 +2290,7 @@ export const printerApi = {
     }>(
       'POST',
       '/api/crew/print/bill',
-      body,
+      stationServing() || !getConnectivity().online ? body : { ...body, bill: undefined },
       true,
     ),
 

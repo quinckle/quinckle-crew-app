@@ -13,11 +13,20 @@ const os = require('node:os');
 const { openStore } = require('./store');
 const { createServer, PORT } = require('./server');
 const { createBilling } = require('./billing');
+const { createEvents } = require('./events');
 
 const TICK_MS = 15_000;
 const SNAPSHOT_EVERY_MS = 10 * 60_000;
-const SESSIONS_EVERY_MS = 5 * 60_000;
+const SESSIONS_EVERY_MS = 60_000;
 const CLOUD_TIMEOUT_MS = 15_000;
+/** Asking "am I the station" is one quick read; a slow answer is a bad sign. */
+const ME_TIMEOUT_MS = 6_000;
+/** One lost request is a blip; this many in a row is an outage. */
+const FAILS_TO_OFFLINE = 2;
+const RETRY_MS = 2_000;
+const NUDGE_MS = 2_000;
+/** Back online but the cloud keeps refusing an upload: give the till back anyway. */
+const STUCK_MS = 5 * 60_000;
 
 /** The venue-Wi-Fi IPv4 of this PC: private ranges first. */
 function lanAddress() {
@@ -41,7 +50,25 @@ function createStation({ dataDir, allowedHosts, log = console }) {
     lastError: null,
     lastUpload: null,
   };
-  const billing = createBilling(store, { offlineSince: () => state.offlineSince });
+  const events = createEvents();
+  const billing = createBilling(store, { offlineSince: () => state.offlineSince, events });
+  let fails = 0;
+  let onlineAt = 0;
+  let soon = null;
+
+  /**
+   * Who is the till. The station keeps the job after the internet returns until
+   * every bill is uploaded, so no device ever asks the cloud about a table the
+   * cloud has not heard of yet.
+   */
+  const serving = () => state.cloudOnline === false
+    || (state.cloudOnline === true && store.outboxSize() > 0 && Date.now() - onlineAt < STUCK_MS);
+
+  /** Sync again shortly; many reasons at once make one sync. */
+  function tickSoon(ms) {
+    if (soon || stopped) return;
+    soon = setTimeout(() => { soon = null; void tick(); }, ms);
+  }
 
   const config = () => store.get('config')?.value ?? null;
   const identity = () => {
@@ -49,11 +76,11 @@ function createStation({ dataDir, allowedHosts, log = console }) {
     return me?.isStation ? me.station : null;
   };
 
-  async function cloud(path, { method = 'GET', body } = {}) {
+  async function cloud(path, { method = 'GET', body, timeout = CLOUD_TIMEOUT_MS } = {}) {
     const cfg = config();
     if (!cfg) throw new Error('NOT_CONFIGURED');
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), CLOUD_TIMEOUT_MS);
+    const t = setTimeout(() => ctrl.abort(), timeout);
     try {
       const res = await fetch(`${cfg.apiBase}${path}`, {
         method,
@@ -81,16 +108,23 @@ function createStation({ dataDir, allowedHosts, log = console }) {
         store.del('offlineSince');
       }
       state.offlineSince = null;
+      fails = 0;
+      if (state.cloudOnline !== true) onlineAt = Date.now();
     } else if (!state.offlineSince) {
       state.offlineSince = Date.now();
       store.put('offlineSince', state.offlineSince);
     }
+    const was = state.cloudOnline;
     state.cloudOnline = online;
+    if (was !== online) {
+      log.log(`[station] internet ${online ? 'is back' : 'is down, this PC is the till'}`);
+      events.wake();
+    }
   }
 
   function ensureServer() {
     if (server || !identity()) return;
-    server = createServer({ identity, store, status, billing });
+    server = createServer({ identity, store, status, billing, events, recheck: () => tickSoon(0) });
     server.on('error', (err) => {
       log.error('[station] server error', err.message);
       server = null;
@@ -107,7 +141,7 @@ function createStation({ dataDir, allowedHosts, log = console }) {
     if (stopped || ticking || !config()) return;
     ticking = true;
     try {
-      const me = await cloud('/api/crew/station/me');
+      const me = await cloud('/api/crew/station/me', { timeout: ME_TIMEOUT_MS });
       setOnline(true);
       state.lastError = null;
       store.put('me', me);
@@ -116,6 +150,7 @@ function createStation({ dataDir, allowedHosts, log = console }) {
         // No longer the station, but bills from its last outage may still be
         // here. They go home whichever PC has the job now.
         if (store.outboxSize() > 0) await upload();
+        settle();
         return;
       }
       ensureServer();
@@ -135,7 +170,7 @@ function createStation({ dataDir, allowedHosts, log = console }) {
       const sessAge = now - (store.get('openSessions')?.updatedAt ?? 0);
       if (nudged.sessions || sessAge > SESSIONS_EVERY_MS) {
         nudged.sessions = false;
-        store.put('openSessions', await cloud('/api/crew/station/open-sessions'));
+        settle(await cloud('/api/crew/station/open-sessions'));
       }
     } catch (err) {
       state.lastError = err.message;
@@ -144,7 +179,9 @@ function createStation({ dataDir, allowedHosts, log = console }) {
         setOnline(true);
         if (err.http === 401 || err.http === 403) { store.del('me'); stopServer(); }
       } else {
-        setOnline(false);
+        fails += 1;
+        if (fails >= FAILS_TO_OFFLINE) setOnline(false);
+        else tickSoon(RETRY_MS);
         ensureServer(); // offline: keep serving from what we have
       }
     } finally {
@@ -156,8 +193,7 @@ function createStation({ dataDir, allowedHosts, log = console }) {
   /**
    * Upload the outbox in batches until it is empty or the cloud stops. The
    * cloud applies each event once (by its id), so a batch cut off half way is
-   * simply sent again. Once everything is home, the offline ledger is done:
-   * the next outage starts from a fresh copy of the cloud's open bills.
+   * simply sent again.
    */
   async function upload() {
     for (let round = 0; round < 50; round++) {
@@ -168,19 +204,32 @@ function createStation({ dataDir, allowedHosts, log = console }) {
       if (res.ackedSeq != null) store.ack(res.ackedSeq);
       if (res.stoppedAt != null || res.ackedSeq == null) break;
     }
-    if (store.outboxSize() === 0 && store.get('ledger')) {
-      store.tx(() => {
-        store.put('counters', store.get('ledger').value.counters);
-        store.del('ledger');
-      });
+    if (store.outboxSize() === 0) {
       nudged.sessions = true;
+      events.wake(); // the cloud is the till again
     }
+  }
+
+  /**
+   * Once everything is home the offline ledger is done, but only together with
+   * a fresh copy of the cloud's open bills: if the internet drops again in
+   * between, the station carries on from the ledger it still has.
+   */
+  function settle(open = null) {
+    store.tx(() => {
+      if (open) store.put('openSessions', open);
+      const ledger = store.get('ledger')?.value;
+      if (!ledger || store.outboxSize() > 0) return;
+      store.put('counters', ledger.counters);
+      store.del('ledger');
+    });
   }
 
   function status() {
     return {
       isStation: !!identity(),
       cloudOnline: state.cloudOnline,
+      serving: serving(),
       offlineSince: state.offlineSince,
       snapshotAt: store.get('snapshot')?.updatedAt ?? null,
       sessionsAt: store.get('openSessions')?.updatedAt ?? null,
@@ -212,7 +261,7 @@ function createStation({ dataDir, allowedHosts, log = console }) {
     nudge(kind) {
       if (kind === 'menu' || kind === 'settings') nudged.snapshot = true;
       else nudged.sessions = true;
-      void tick();
+      tickSoon(NUDGE_MS);
     },
     status,
     start() {
@@ -223,6 +272,7 @@ function createStation({ dataDir, allowedHosts, log = console }) {
     stop() {
       stopped = true;
       clearInterval(timer);
+      clearTimeout(soon);
       stopServer();
       if (ticking) closeWhenIdle = true;
       else store.close();

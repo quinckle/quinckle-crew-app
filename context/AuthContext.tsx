@@ -13,6 +13,7 @@ import { heartbeatCrewPushToken, registerCrewPushNotifications } from '../servic
 import { setSinkContext, stopPrintSink } from '../services/printSink';
 import { syncStationHost } from '../services/stationHost';
 import { clearStationPass, refreshStationPass } from '../services/station';
+import { startStationLink } from '../services/stationLink';
 import { subscribeConnectivity, getConnectivity } from '../stores/connectivity';
 
 type Role = 'staff' | 'cook' | null;
@@ -362,7 +363,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       wasOnline = online;
     });
     const timer = setInterval(() => { if (getConnectivity().online) void refresh(); }, 30 * 60_000);
-    return () => { unsub(); clearInterval(timer); };
+    const unlink = startStationLink(() => refresh(true));
+    return () => { unsub(); clearInterval(timer); unlink(); };
   }, [crewToken, passRestaurantId]);
 
   // Device sign-in, live: removed / signed out / settings changed arrive as

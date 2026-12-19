@@ -232,6 +232,7 @@ export async function printBillFromHere(params: {
     const res = await printerApi.requestBillPrint({
       sessionId: params.sessionId,
       upiOmitAmount: params.upiOmitAmount,
+      bill: params.bill,
     });
     dispatched = { jobId: res.data.jobId, printerName: res.data.printerName };
   } catch (err: any) {
@@ -308,6 +309,7 @@ async function printOnChosen(params: {
         sessionId: params.sessionId,
         printerIds: remote,
         upiOmitAmount: params.upiOmitAmount,
+        bill: params.bill,
       });
       dispatched = res.data;
     } catch (err: any) {

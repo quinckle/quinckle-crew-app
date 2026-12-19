@@ -59,7 +59,10 @@ test('becomes the station, mirrors, serves with a pass, keeps serving offline', 
     assert.deepEqual(snap.body.data.menu, [{ name: 'Starters' }]);
 
     // Internet drops: the station notices and still serves from its mirror.
+    // One lost request is a blip; the second makes it an outage.
     cloud.setUp(false);
+    await st._tick();
+    assert.equal(st.status().cloudOnline, true);
     await st._tick();
     const s2 = st.status();
     assert.equal(s2.cloudOnline, false);

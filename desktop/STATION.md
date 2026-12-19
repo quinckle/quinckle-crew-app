@@ -114,3 +114,41 @@ has that paper bill); it never re-prices them.
 6. Cloud replay + Needs review in Partner.
 7. Partner settings (choose the station PC, bill prefix), the 10-day limit.
 8. End-to-end test: pull the router's WAN cable at a test venue.
+
+## 10. The whole floor without internet (19 Dec 2026)
+
+Phones and the kitchen tablet now work through the station during an outage,
+not only billing.
+
+**Who the till is.** The PC decides, not each device. Two failed checks and it
+is `serving`; it stays so until the outage's bills are uploaded (5 min at most).
+Every device keeps one request open to it (`GET /v1/events`,
+`services/stationLink.ts`) and hears the change at once. So a phone that still
+has mobile data also orders through the PC; its order would otherwise sit in the
+cloud, where a kitchen without internet cannot see it. Changes only the cloud can
+make are refused meanwhile (`needsCloudTill`), never sent past the PC.
+
+**Live events** carry the cloud's names and payloads and reach the same handlers
+(`services/realtime.ts`), so screens and printers need no second code path.
+
+**Works:** tables, orders, serve and undo, cancel, payments, takeaway and
+handover, the kitchen screen, KOTs and invoices on whichever device holds the
+printer. **Waits for internet:** QR orders, due (khata), refunds, e-bills,
+offers, discounts, moving or merging tables, a new staff sign-in.
+
+**Wi-Fi without internet (Android).** Android moves apps to mobile data on such
+a Wi-Fi. `modules/quinckle-lan` sends station requests over the Wi-Fi itself.
+It is native code, so it needs a new app build; without it the phone must have
+mobile data off.
+
+**Kitchen tablet.** It has a station pass of its own (role KITCHEN: queue and
+printing only) and can be switched on in the middle of an outage.
+
+**The PC's address changed.** Devices look through the neighbouring addresses and
+only show their pass to a station that names the same venue. A fixed address for
+the PC in the router is still better.
+
+**At the venue:** PC, router and kitchen printer need power (a small UPS). On
+first start Windows asks whether to allow the app on the network: allow
+"Private networks", or no device can reach it. The router must not isolate
+Wi-Fi clients from each other (guest networks do).

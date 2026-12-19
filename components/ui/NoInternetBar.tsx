@@ -30,13 +30,16 @@ export function ConnectivityFrame({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const { online, offlineSince, backAt } = useConnectivity();
   const station = useStation();
-  // A station to bill on, unless the last try to reach it failed.
-  const onStation = station.available && station.reachable !== false;
+  // The venue's PC is the till. This phone may still have mobile data, but
+  // the venue has no internet, so say so here too.
+  const onStation = station.servingSince != null;
+  const since = station.servingSince ?? offlineSince;
+  const down = !online || onStation;
   const [now, setNow] = useState(() => Date.now());
 
   // Tick for the elapsed time while offline, and to drop "Back online".
   useEffect(() => {
-    if (!online) {
+    if (down) {
       const t = setInterval(() => setNow(Date.now()), 30000);
       setNow(Date.now());
       return () => clearInterval(t);
@@ -46,10 +49,10 @@ export function ConnectivityFrame({ children }: { children: ReactNode }) {
       const t = setTimeout(() => setNow(Date.now()), BACK_MS + 50);
       return () => clearTimeout(t);
     }
-  }, [online, backAt]);
+  }, [down, backAt]);
 
-  const showBack = online && backAt != null && now - backAt < BACK_MS;
-  const visible = !online || showBack;
+  const showBack = !down && backAt != null && now - backAt < BACK_MS;
+  const visible = down || showBack;
 
   return (
     <View style={styles.fill}>
@@ -59,7 +62,7 @@ export function ConnectivityFrame({ children }: { children: ReactNode }) {
           accessibilityRole="alert"
           accessibilityLiveRegion="polite"
         >
-          {online ? (
+          {!down ? (
             <View style={styles.row}>
               <Ionicons name="checkmark" size={15} color={QuinckleColors.success} />
               <Text style={styles.title}>Back online</Text>
@@ -69,10 +72,11 @@ export function ConnectivityFrame({ children }: { children: ReactNode }) {
               <Ionicons name="cloud-offline-outline" size={15} color={QuinckleColors.warning} />
               <Text style={styles.title}>No internet</Text>
               <Text style={styles.sub} numberOfLines={1}>
-                {onStation ? '· Billing on main station' : "· QR orders come in when it's back"}
+                {onStation ? '· Working through the main station'
+                  : station.available ? '· Looking for the main station' : "· QR orders come in when it's back"}
               </Text>
-              {offlineSince != null && (
-                <Text style={styles.time}>{minutesSince(offlineSince, now)}</Text>
+              {since != null && (
+                <Text style={styles.time}>{minutesSince(since, now)}</Text>
               )}
             </View>
           )}

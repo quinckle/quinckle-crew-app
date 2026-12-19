@@ -54,10 +54,47 @@ const connStates = new Map<string, boolean>();
  * then on every subsequent state change. Returns an unsubscribe function.
  */
 export function watchConnection(channelName: string, handler: ConnHandler): () => void {
+	if (stationLink) {
+		if (!connHandlers.has(channelName)) connHandlers.set(channelName, new Set());
+		connHandlers.get(channelName)!.add(handler);
+		handler(true);
+		return () => { connHandlers.get(channelName)?.delete(handler); };
+	}
 	if (!connHandlers.has(channelName)) connHandlers.set(channelName, new Set());
 	connHandlers.get(channelName)!.add(handler);
 	if (connStates.has(channelName)) handler(connStates.get(channelName)!);
 	return () => { connHandlers.get(channelName)?.delete(handler); };
+}
+
+// ── Main station ─────────────────────────────────────────────────────────────
+// While the venue's PC is the till (services/stationLink.ts), its live events
+// come over the Wi-Fi and reach the same handlers under the same names, so
+// screens do not know the difference.
+
+const handlers = new Map<string, Map<string, Set<(data: any) => void>>>();
+let stationLink = false;
+
+/** `kind` is the channel's first part: waiter, kitchen or partner. */
+export function dispatchStationEvent(kind: string, eventName: string, data: unknown): void {
+	for (const [channelName, events] of handlers) {
+		if (!channelName.startsWith(`${kind}:`)) continue;
+		for (const h of [...(events.get(eventName) ?? [])]) {
+			try { h(data); } catch (err) { console.warn(`[realtime] ${channelName}/${eventName} handler failed`, err); }
+		}
+	}
+}
+
+/**
+ * The till moved to the PC or back. Screens see it as a dropped and restored
+ * connection, which makes them reload from whichever side has the truth now.
+ */
+export function setStationLink(on: boolean): void {
+	if (on === stationLink) return;
+	stationLink = on;
+	for (const [channelName, set] of connHandlers) {
+		const up = on || connStates.get(channelName) === true;
+		for (const h of [...set]) { h(false); if (up) h(true); }
+	}
 }
 
 // ── Shared channel pool ──────────────────────────────────────────────────────
@@ -112,7 +149,7 @@ async function getOrCreateEntry(channelName: string): Promise<PoolEntry | null> 
 			client.connection.on((stateChange: any) => {
 				const connected = stateChange.current === 'connected';
 				connStates.set(channelName, connected);
-				connHandlers.get(channelName)?.forEach(h => h(connected));
+				if (!stationLink) connHandlers.get(channelName)?.forEach(h => h(connected));
 				reportRealtimeState(stateChange.current);
 				if (__DEV__) {
 					console.log(`[realtime] ${channelName} → ${stateChange.current}${stateChange.reason ? ` (${stateChange.reason.message})` : ''}`);
@@ -174,6 +211,13 @@ export function subscribeChannel(
 	let isCancelled = false;
 	let cleanupFn: (() => void) | null = null;
 
+	if (!handlers.has(channelName)) handlers.set(channelName, new Map());
+	const byEvent = handlers.get(channelName)!;
+	if (!byEvent.has(eventName)) byEvent.set(eventName, new Set());
+	// A wrapper, so subscribing the same function twice keeps two entries.
+	const local = (data: any) => handler(data);
+	byEvent.get(eventName)!.add(local);
+
 	(async () => {
 		try {
 			const entry = await getOrCreateEntry(channelName);
@@ -216,6 +260,7 @@ export function subscribeChannel(
 
 	return () => {
 		isCancelled = true;
+		byEvent.get(eventName)?.delete(local);
 		if (cleanupFn) {
 			cleanupFn();
 			cleanupFn = null;
