@@ -6,9 +6,9 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Spinner } from '@/components/ui/Spinner';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GhostButton } from '../components/device/DeviceUI';
+import { RailSkeleton } from '../components/kitchen/RailSkeleton';
 import { RailTicket, isReady } from '../components/kitchen/RailTicket';
 import { QuinckleColors as C, Radius, Spacing } from '../constants/Colors';
 import { useAuth } from '../context/AuthContext';
@@ -123,15 +123,13 @@ export default function KitchenScreen() {
 
       <View style={st.body} onLayout={(e) => setRailHeight(Math.floor(e.nativeEvent.layout.height - insets.bottom - Spacing.lg))}>
         {rows === null ? (
-          <View style={st.center}>
-            {q.failed ? (
-              <>
-                <Text style={st.emptyTitle}>Could not open the kitchen</Text>
-                <Text style={st.emptyText}>Check the internet. It keeps trying by itself.</Text>
-                <View style={st.retry}><GhostButton label="Try again" onPress={q.retry} /></View>
-              </>
-            ) : <Spinner color={C.textSecondary} />}
-          </View>
+          q.failed ? (
+            <View style={st.center}>
+              <Text style={st.emptyTitle}>Could not open the kitchen</Text>
+              <Text style={st.emptyText}>Check the internet. It keeps trying by itself.</Text>
+              <View style={st.retry}><GhostButton label="Try again" onPress={q.retry} /></View>
+            </View>
+          ) : <RailSkeleton narrow={narrow} width={width} ticketWidth={TICKET_W} />
         ) : rows.length === 0 ? (
           <View style={st.center}>
             <Text style={st.emptyTitle}>
