@@ -1,10 +1,8 @@
 import React, { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import {
-  ActivityIndicator,
   AppState,
   FlatList,
   RefreshControl,
-  Image,
   LayoutAnimation,
   Linking,
   Pressable,
@@ -15,15 +13,20 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
+import { HomeLogo } from '../../components/splash/HomeLogo';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { LinearGradient } from 'expo-linear-gradient';
 import QRCode from 'react-native-qrcode-svg';
 
 import { useAuth } from '../../context/AuthContext';
 import { Audio } from 'expo-av';
-import { crewTables, crewSessions, crewOrders, crewPayments, crewMenu, crewDelivery, restaurantApi, printerApi, loyaltyApi, type ClosedSessionInfo } from '../../services/api';
+import { crewTables, crewSessions, crewOrders, crewPayments, crewDelivery, restaurantApi, printerApi, loyaltyApi, type ClosedSessionInfo } from '../../services/api';
 import { subscribeChannel, watchConnection } from '../../services/realtime';
-import { invalidateCache, writeCache, cacheKeys } from '../../services/dataCache';
+import { writeCache, cacheKeys } from '../../services/dataCache';
+import { setTableAreas, loadAreaPick, areaPickerNeeded, useAreaPick } from '../../services/tableAreas';
+import { setFloorActions } from '../../services/floorActions';
+import { AreaPickerButton, AreaPickerSheet, TakeawayAreaSheet, type AreaCounts } from '../../components/floor/AreaPicker';
 import { startTableSession, isTableSessionStarting } from '../../services/tableSessionStart';
 import { startTakeawaySession } from '../../services/takeawaySessionStart';
 import { SuccessToast } from '../../components/ui/SuccessToast';
@@ -56,6 +59,7 @@ import { UndoSnackbar } from '../../components/ui/UndoSnackbar';
 import { addReady, pruneToActive, type ReadyNav } from '../../stores/itemReadyToast';
 import { ClearFlash } from '../../components/ui/ClearFlash';
 import { BottomNavbar } from '../../components/ui/BottomNavbar';
+import { MenuBoard } from '../../components/menu/MenuBoard';
 import { PICKUP_LAYOUT_PRESET, PickupCard, PickupSegmented } from '../../components/ui/pickup';
 import { PrintOptionsSheet, type InvoiceBuyer } from '../../components/ui/PrintOptionsSheet';
 import { PrintProgressOverlay, type PrintJob } from '../../components/ui/PrintProgressOverlay';
@@ -64,7 +68,6 @@ import { ReasonSheet } from '../../components/ui/ReasonSheet';
 import type { CancelReason } from '../../constants/adjustmentReasons';
 import { QrChoiceSheet } from '../../components/ui/QrChoiceSheet';
 import { TableSkeleton } from '../../components/ui/TableSkeleton';
-import { MenuSkeleton } from '../../components/ui/MenuSkeleton';
 import { TakeawaySkeleton } from '../../components/ui/TakeawaySkeleton';
 import { GiveDiscountModal } from '../../components/ui/GiveDiscountModal';
 import { DeliveryBoard } from '../../components/delivery/DeliveryBoard';
@@ -128,7 +131,7 @@ Notifications.setNotificationHandler({
   },
 });
 
-type NavItem = 'tables' | 'menu' | 'orders' | 'takeaway' | 'delivery';
+type NavItem = 'tables' | 'orders' | 'takeaway' | 'delivery';
 type TableStatus = 'available' | 'occupied' | 'offline';
 
 type Table = {
@@ -163,6 +166,15 @@ type Table = {
   zoneId?: string | null;
   zoneName?: string | null;
   zoneSortOrder?: number | null;
+  // Area (Rooftop, Main hall) above zones: its own menu set, printers and
+  // bill numbers. displayName ("Sky 1") replaces T05 on the card when set.
+  areaId?: string | null;
+  areaName?: string | null;
+  areaSortOrder?: number | null;
+  areaColor?: string | null;
+  displayName?: string | null;
+  /** Guests order by scanning this table's QR; false = staff-only table. */
+  qrOrdering?: boolean;
 };
 
 type TableGroup = {
@@ -206,65 +218,6 @@ function freeTableWarning(table: Table, now = Date.now()): string | null {
     }
   }
   return null;
-}
-
-const MENU_DATA_INITIAL = [
-  { id: '1', name: 'Chicken Biryani', price: 250, category: 'Mains', available: true, image: 'https://images.unsplash.com/photo-1563379091339-03b21bc4a4f8?q=80&w=200&h=200&auto=format&fit=crop' },
-  { id: '2', name: 'Butter Chicken', price: 320, category: 'Mains', available: true, image: 'https://images.unsplash.com/photo-1603894584202-93826e796a39?q=80&w=200&h=200&auto=format&fit=crop' },
-  { id: '3', name: 'Paneer Tikka', price: 220, category: 'Appetizers', available: true, image: 'https://images.unsplash.com/photo-1567188040759-fb8a883dc6d8?q=80&w=200&h=200&auto=format&fit=crop' },
-  { id: '4', name: 'Garlic Naan', price: 60, category: 'Mains', available: true, image: 'https://images.unsplash.com/photo-1533777857889-4be7c70b33f7?q=80&w=200&h=200&auto=format&fit=crop' },
-  { id: '5', name: 'Cold Coffee', price: 120, category: 'Beverages', available: true, image: 'https://images.unsplash.com/photo-1517701604599-bb29b565090c?q=80&w=200&h=200&auto=format&fit=crop' },
-  { id: '6', name: 'Chocolate Brownie', price: 180, category: 'Desserts', available: false, image: 'https://images.unsplash.com/photo-1606313564200-e75d5e30476c?q=80&w=200&h=200&auto=format&fit=crop' },
-  { id: '7', name: 'Lemon Soda', price: 80, category: 'Beverages', available: true, image: 'https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?q=80&w=200&h=200&auto=format&fit=crop' },
-  { id: '8', name: 'Mutton Seekh', price: 350, category: 'Appetizers', available: true, image: 'https://images.unsplash.com/photo-1601050690597-df056fb4ce7a?q=80&w=200&h=200&auto=format&fit=crop' },
-  { id: '9', name: 'Special Salad', price: 150, category: 'Appetizers', available: true },
-];
-
-type MenuRowOption = { id: string; name: string; priceAdjustment: number; available: boolean };
-type MenuRowGroup = { id: string; name: string; options: MenuRowOption[] };
-type MenuRow = {
-  id: string;
-  name: string;
-  price: number;
-  category: string;
-  available: boolean;
-  image?: string;
-  modifierGroups?: MenuRowGroup[];
-  /** ISO instant a temporary 86 expires; null = off until someone turns it on. */
-  unavailableUntil?: string | null;
-};
-
-/**
- * "Back at" presets for a temporary 86 (availability slotting). Deliberately
- * three fixed choices and no custom time picker: a datetime picker would mean a
- * new native dependency, which cannot ship over the air, and a busy floor wants
- * one tap rather than a spinner. All instants are computed in IST, which is the
- * only timezone the product runs in.
- */
-const IST_OFFSET_MIN = 330;
-
-/** The UTC instant of `hour`:00 IST, `dayOffset` days from now. */
-function istInstantFromNow(dayOffset: number, hour: number): string {
-  const shifted = new Date(Date.now() + IST_OFFSET_MIN * 60_000);
-  shifted.setUTCHours(0, 0, 0, 0);
-  const istMidnightUtcMs = shifted.getTime() - IST_OFFSET_MIN * 60_000;
-  return new Date(istMidnightUtcMs + ((dayOffset * 24 + hour) * 60) * 60_000).toISOString();
-}
-
-const EIGHTY_SIX_PRESETS: { key: string; label: string; hint: string; until: () => string | null }[] = [
-  { key: 'tomorrow', label: 'Back tomorrow morning', hint: 'Returns at 6:00 AM', until: () => istInstantFromNow(1, 6) },
-  { key: 'tonight',  label: 'Rest of today',          hint: 'Returns at midnight',  until: () => istInstantFromNow(1, 0) },
-  { key: 'manual',   label: "Until I turn it back on", hint: 'No automatic return',  until: () => null },
-];
-
-/** "6:00 AM" / "12:00 AM" for a stored expiry, read on the IST clock. */
-function formatBackAt(iso: string): string {
-  const shifted = new Date(new Date(iso).getTime() + IST_OFFSET_MIN * 60_000);
-  const h24 = shifted.getUTCHours();
-  const m = shifted.getUTCMinutes();
-  const suffix = h24 >= 12 ? 'PM' : 'AM';
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return m === 0 ? `${h12} ${suffix}` : `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
 }
 
 type PickupItem = { id: string; name: string; qty: number; servedQty: number; orderedAt: string; isServed: boolean; isReady: boolean; note?: string | null };
@@ -381,11 +334,11 @@ export default function StaffDashboard() {
     if (deliveryOn) {
       tabs.push({ key: 'delivery', label: 'Delivery', icon: 'bicycle-outline', iconActive: 'bicycle' });
     }
-    if (holds(CAP.MENU_EDIT)) {
-      tabs.push({ key: 'menu', label: 'Menu', icon: 'restaurant-outline', iconActive: 'restaurant' });
-    }
     return tabs;
   }, [capabilities, deliveryOn]);
+
+  // Someone whose only job is the menu has no tabs: the dashboard IS the menu.
+  const menuOnly = navTabs.length === 0 && hasCapability(capabilities, CAP.MENU_EDIT);
 
   // A staffer whose only tab is Delivery must OPEN on it. The default is
   // 'tables', which for a rider is a grid they hold no capability for.
@@ -397,6 +350,8 @@ export default function StaffDashboard() {
   // Header star → full-screen Google review QR. Null hides the star.
   const [reviewTarget, setReviewTarget] = useState<{ url: string; name: string; logoUrl: string | null } | null>(null);
   const [showReview, setShowReview] = useState(false);
+  // More shows the review card and cash requests now (header keeps only ☰).
+  useEffect(() => { setFloorActions({ review: reviewTarget }); }, [reviewTarget]);
   // Shared seating: which occupied table's group picker sheet is open.
   const [groupPicker, setGroupPicker] = useState<{ table: Table; groups: TableGroup[]; canAddParty: boolean } | null>(null);
   const [seatingParty, setSeatingParty] = useState(false);
@@ -429,25 +384,10 @@ export default function StaffDashboard() {
   // Single shared clock for every card's open-for time. Minute precision is
   // all the grid needs, so one 30s tick is far cheaper than a per-card 1s timer.
   const [now, setNow] = useState(() => Date.now());
-  const [isLoadingMenu, setIsLoadingMenu] = useState(true);
-  const [menuData, setMenuData] = useState<MenuRow[]>(MENU_DATA_INITIAL);
-  const [expandedMenuItem, setExpandedMenuItem] = useState<string | null>(null);
-  // Item awaiting a "when does it come back?" answer before being 86'd.
-  const [eightySixTarget, setEightySixTarget] = useState<MenuRow | null>(null);
-  const [menuCategories, setMenuCategories] = useState<string[]>(['All', 'Appetizers', 'Mains', 'Beverages', 'Desserts']);
-  const [combos, setCombos] = useState<any[]>([]);
-  const [highlightedSection, setHighlightedSection] = useState<{ title: string; subtitle?: string; itemIds: string[] } | null>(null);
 
 
   const [activeFilter, setActiveFilter] = useState<'all' | TableStatus | string>('all');
-  const [menuFilter, setMenuFilter] = useState('All');
   const [searchText, setSearchText] = useState('');
-  const [refreshingMenu, setRefreshingMenu] = useState(false);
-
-  const handleRefreshMenu = async () => {
-    setRefreshingMenu(true);
-    try { await loadMenuFromApi(); } finally { setRefreshingMenu(false); }
-  };
   const [realtimeOk, setRealtimeOk] = useState(true);
   // Pending cash-collection requests across the whole restaurant. Drives the
   // red-dot badge on the cash icon in the header. Updated from:
@@ -455,6 +395,7 @@ export default function StaffDashboard() {
   //  - cash_collection_requested Ably event (+1)
   //  - cash_payment_collected   Ably event (−1, floored at 0)
   const [pendingCashCount, setPendingCashCount] = useState(0);
+  useEffect(() => { setFloorActions({ pendingCash: pendingCashCount }); }, [pendingCashCount]);
   const [pickupOrders, setPickupOrders] = useState<PickupOrder[]>([]);
   const pickupOrderIdsRef = useRef<Set<string>>(new Set());
   // Mirror of pickupOrders for event handlers that need the current list
@@ -1015,13 +956,38 @@ export default function StaffDashboard() {
     all: tables.length,
   }), [tables]);
 
+  // Header area pick (remembered on the device). Ignored when the floor has
+  // only one group of tables, where the picker isn't shown.
+  const { pick: areaPick, areas: floorAreaList } = useAreaPick();
+  const showAreaPicker = !menuOnly && floorAreaList.length > 0 && areaPickerNeeded();
+  const [areaSheetOpen, setAreaSheetOpen] = useState(false);
+  const [takeawayAreaAsk, setTakeawayAreaAsk] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  useEffect(() => { if (staffInfo?.restaurantId) void loadAreaPick(staffInfo.restaurantId); }, [staffInfo?.restaurantId]);
+  const areaCounts = useMemo<AreaCounts>(() => {
+    const out: AreaCounts = { all: { tables: 0, occupied: 0 } };
+    for (const t of tables) {
+      const keys = ['all', t.areaId ?? 'none'];
+      for (const k of keys) {
+        const c = out[k] ?? (out[k] = { tables: 0, occupied: 0 });
+        c.tables += 1;
+        if (t.status === 'occupied') c.occupied += 1;
+      }
+    }
+    return out;
+  }, [tables]);
+
   const filteredTables = useMemo(() => tables.filter((table) => {
+    const matchesArea = !showAreaPicker || areaPick === 'all'
+      || (areaPick === 'none' ? !table.areaId : table.areaId === areaPick);
+    if (!matchesArea) return false;
     const matchesFilter = activeFilter === 'all' || table.status === activeFilter;
     const query = searchText.trim().toLowerCase();
     const matchesSearch =
-      !query || String(table.number).includes(query) || (table.location && table.location.toLowerCase().includes(query));
+      !query || String(table.number).includes(query) || (table.location && table.location.toLowerCase().includes(query))
+      || (!!table.displayName && table.displayName.toLowerCase().includes(query)) || (!!table.areaName && table.areaName.toLowerCase().includes(query));
     return matchesFilter && matchesSearch;
-  }), [tables, activeFilter, searchText]);
+  }), [tables, activeFilter, searchText, showAreaPicker, areaPick]);
 
   /**
    * The floor split into seating-zone sections, in the order the partner set
@@ -1036,19 +1002,28 @@ export default function StaffDashboard() {
    * column of bare headers behind.
    */
   const zoneSections = useMemo(() => {
-    const hasZones = filteredTables.some((t) => !!t.zoneId);
+    const hasZones = filteredTables.some((t) => !!t.zoneId || !!t.areaId);
     if (!hasZones) return [{ key: 'all', name: null as string | null, tables: filteredTables }];
 
-    const byZone = new Map<string, { name: string; sortOrder: number; tables: Table[] }>();
+    // One section per area + zone: "Rooftop · Deck", or just "Rooftop" for
+    // its tables outside a zone. Areas first in the owner's order, then zones.
+    const byZone = new Map<string, { name: string; areaSort: number; areaName: string; zoneSort: number; tables: Table[] }>();
     const unassigned: Table[] = [];
 
     for (const t of filteredTables) {
-      if (!t.zoneId) { unassigned.push(t); continue; }
-      const existing = byZone.get(t.zoneId);
+      if (!t.zoneId && !t.areaId) { unassigned.push(t); continue; }
+      const key = `${t.areaId ?? ''}|${t.zoneId ?? ''}`;
+      const existing = byZone.get(key);
       if (existing) existing.tables.push(t);
-      else byZone.set(t.zoneId, {
-        name: t.zoneName ?? 'Zone',
-        sortOrder: t.zoneSortOrder ?? 0,
+      else byZone.set(key, {
+        name: t.areaName
+          ? (t.zoneId ? `${t.areaName} · ${t.zoneName ?? 'Zone'}` : t.areaName)
+          : (t.zoneName ?? 'Zone'),
+        // Zones outside any area come after the areas.
+        areaSort: t.areaId ? (t.areaSortOrder ?? 0) : Number.MAX_SAFE_INTEGER,
+        areaName: t.areaName ?? '',
+        // An area's own tables (no zone) lead its zones.
+        zoneSort: t.zoneId ? (t.zoneSortOrder ?? 0) : -1,
         tables: [t],
       });
     }
@@ -1056,7 +1031,8 @@ export default function StaffDashboard() {
     const sections = [...byZone.entries()]
       // sortOrder is the partner's chosen order; name breaks ties so the
       // grid never reshuffles between refreshes.
-      .sort((a, b) => a[1].sortOrder - b[1].sortOrder || a[1].name.localeCompare(b[1].name))
+      .sort((a, b) => a[1].areaSort - b[1].areaSort || a[1].areaName.localeCompare(b[1].areaName)
+        || a[1].zoneSort - b[1].zoneSort || a[1].name.localeCompare(b[1].name))
       .map(([id, z]) => ({ key: id, name: z.name as string | null, tables: z.tables }));
 
     if (unassigned.length > 0) {
@@ -1114,6 +1090,12 @@ export default function StaffDashboard() {
           zoneId: t.zone_id ?? null,
           zoneName: t.zone_name ?? null,
           zoneSortOrder: typeof t.zone_sort_order === 'number' ? t.zone_sort_order : null,
+          areaId: t.area_id ?? null,
+          areaName: t.area_name ?? null,
+          areaSortOrder: typeof t.area_sort_order === 'number' ? t.area_sort_order : null,
+          areaColor: t.area_color ?? null,
+          displayName: t.display_name ?? null,
+          qrOrdering: t.qr_ordering !== false,
           // `location` is what the search box already matches on, so pointing
           // it at the zone name makes "rooftop" a working search term for free.
           location: t.zone_name ?? undefined,
@@ -1131,6 +1113,7 @@ export default function StaffDashboard() {
         };
       });
       apiTables.sort((a: Table, b: Table) => a.number - b.number);
+      setTableAreas(apiTables);
       setTables(apiTables);
     } catch (e) {
       console.error('[tables] loadTables error:', e);
@@ -1138,66 +1121,6 @@ export default function StaffDashboard() {
       setIsLoadingTables(false);
     }
   }, []);
-
-  const loadMenuFromApi = useCallback(async () => {
-    if (!staffInfo?.restaurantId) return;
-    const rid = staffInfo.restaurantId;
-    try {
-      const [menuRes, combosRes, highlightRes] = await Promise.allSettled([
-        // Crew endpoint (NOT the diner menu): returns unavailable items + options
-        // too, so 86'd items stay in the list and can be re-enabled.
-        crewMenu.getMenu(),
-        restaurantApi.getCombos(rid),
-        restaurantApi.getHighlighted(rid),
-      ]);
-
-      if (menuRes.status === 'fulfilled') {
-        const categories: any[] = (menuRes.value as any)?.data ?? [];
-        const items = categories.flatMap((cat: any) => cat.items ?? []);
-        if (items.length > 0) {
-          setMenuData(items.map((item: any): MenuRow => ({
-            id: item.id, name: item.name,
-            price: parseFloat(item.price), category: item.category,
-            available: item.isAvailable, image: item.imageUrl ?? undefined,
-            unavailableUntil: item.unavailableUntil ?? null,
-            modifierGroups: (item.modifierGroups ?? [])
-              .map((g: any) => ({
-                id: g.id,
-                name: g.name,
-                options: (g.options ?? []).map((o: any) => ({
-                  id: o.id,
-                  name: o.name,
-                  priceAdjustment: parseFloat(String(o.priceAdjustment ?? '0')) || 0,
-                  available: o.isAvailable !== false,
-                })),
-              }))
-              .filter((g: MenuRowGroup) => g.options.length > 0),
-          })));
-          const catNames: string[] = categories.map((c: any) => c.name).filter(Boolean);
-          setMenuCategories(['All', ...catNames]);
-          // Land on the first category, not "All". A 435-item menu rendered every
-          // row into a plain ScrollView (no virtualisation), which is what made
-          // this tab crawl. "All" is still one tap away for anyone who wants it.
-          setMenuFilter(prev => (prev === 'All' && catNames.length > 0 ? catNames[0]! : prev));
-        }
-      } else {
-        console.error('[menu] menu error:', menuRes.reason);
-      }
-
-      if (combosRes.status === 'fulfilled') {
-        const data = (combosRes.value as any)?.data ?? [];
-        setCombos(data.filter((c: any) => c.isActive));
-      }
-
-      if (highlightRes.status === 'fulfilled') {
-        setHighlightedSection((highlightRes.value as any)?.data ?? null);
-      }
-    } catch (e) {
-      console.error('[menu] loadMenuFromApi error:', e);
-    } finally {
-      setIsLoadingMenu(false);
-    }
-  }, [staffInfo?.restaurantId]);
 
   const loadPickupOrders = useCallback(async () => {
     const loadSeq = ++pickupLoadSeqRef.current;
@@ -1360,7 +1283,6 @@ export default function StaffDashboard() {
   // Load once on mount — Ably drives all subsequent updates
   useEffect(() => {
     void loadTables();
-    void loadMenuFromApi();
     void loadPickupOrders();
     void loadServedToday();
     void loadPendingCashCount();
@@ -1368,7 +1290,6 @@ export default function StaffDashboard() {
   }, [
     staffInfo?.restaurantId,
     loadTables,
-    loadMenuFromApi,
     loadPickupOrders,
     loadServedToday,
     loadPendingCashCount,
@@ -1920,58 +1841,6 @@ export default function StaffDashboard() {
     }
   };
 
-  // Toggle a menu item's availability. Persists server-side (same endpoint
-  // effect as the partner dashboard) so the item leaves the diner menu.
-  //
-  // `backAt` makes the 86 temporary — the item returns on its own — which is the
-  // difference between "we're out of paneer tonight" and a dish quietly missing
-  // from the menu for a week because nobody remembered to switch it back.
-  const toggleMenuItemAvailability = async (itemId: string, next: boolean, backAt?: string | null) => {
-    const until = next ? null : (backAt ?? null);
-    const before = menuData.find(m => m.id === itemId);
-    setMenuData(prev => prev.map(m => m.id === itemId ? { ...m, available: next, unavailableUntil: until } : m)); // optimistic
-    try {
-      await crewMenu.setAvailability(itemId, next, until);
-      // Drop the order-menu screen's cached copy so the 86 shows on next open.
-      invalidateCache('crew-order-menu:');
-    } catch {
-      // Revert on failure so the UI never lies about the real state.
-      setMenuData(prev => prev.map(m => m.id === itemId
-        ? { ...m, available: !next, unavailableUntil: before?.unavailableUntil ?? null }
-        : m));
-    }
-  };
-
-  // Turning an item OFF asks when it should come back; turning it ON is
-  // immediate (and clears any pending return).
-  const onToggleMenuItemPress = (item: MenuRow) => {
-    if (item.available) setEightySixTarget(item);
-    else void toggleMenuItemAvailability(item.id, true);
-  };
-
-  // Toggle a single modifier option / variant (86 one flavor) without taking
-  // the whole item offline.
-  const setOptionState = (itemId: string, optionId: string, available: boolean) =>
-    setMenuData(prev => prev.map(m => m.id === itemId
-      ? {
-          ...m,
-          modifierGroups: m.modifierGroups?.map(g => ({
-            ...g,
-            options: g.options.map(o => o.id === optionId ? { ...o, available } : o),
-          })),
-        }
-      : m));
-
-  const toggleOptionAvailability = async (itemId: string, optionId: string, next: boolean) => {
-    setOptionState(itemId, optionId, next); // optimistic
-    try {
-      await crewMenu.setOptionAvailability(optionId, next);
-      invalidateCache('crew-order-menu:');
-    } catch {
-      setOptionState(itemId, optionId, !next); // revert
-    }
-  };
-
   // Tapping a free table opens the order menu at once — the same as the desktop
   // build. The session is created in the background (services/tableSessionStart.ts)
   // and the menu picks its id up when it lands: no overlay, no waiting on the
@@ -2020,12 +1889,35 @@ export default function StaffDashboard() {
     });
   }, [staffInfo?.restaurantId]);
 
+  // Each area's menu set too, so a Rooftop table opens on Bar menu instantly.
+  const areaIdsKey = useMemo(
+    () => [...new Set(tables.map((t) => t.areaId).filter(Boolean) as string[])].sort().join(','),
+    [tables],
+  );
+  useEffect(() => {
+    const rid = staffInfo?.restaurantId;
+    if (!rid || !areaIdsKey) return;
+    for (const area of areaIdsKey.split(',')) {
+      restaurantApi.getMenu(rid, 'CREW', { area })
+        .then((res) => {
+          const cats = (res as any)?.data;
+          if (Array.isArray(cats)) writeCache(cacheKeys.crewOrderMenu(rid, `CREW:area:${area}`), cats);
+        })
+        .catch(() => {});
+    }
+  }, [staffInfo?.restaurantId, areaIdsKey]);
+
   // '+' opens the order menu at once, like a free table: the session is created
   // in the background (services/takeawaySessionStart.ts) and the menu picks it
   // up when it lands. No name/phone prompt — the menu's Customer button has it.
   // The TK number waits for the first order, so backing out burns nothing.
   const lastTakeawayOpenAt = useRef(0);
   const startTakeawayOrder = () => {
+    // A device on All areas asks once which counter this takeaway is for.
+    if (showAreaPicker && areaPick === 'all') { setTakeawayAreaAsk(true); return; }
+    openTakeawayOrder();
+  };
+  const openTakeawayOrder = () => {
     const now = Date.now();
     if (now - lastTakeawayOpenAt.current < 800) return;
     lastTakeawayOpenAt.current = now;
@@ -2288,42 +2180,36 @@ export default function StaffDashboard() {
     );
   });
 
-  // "Back at" choices shown when an item is 86'd. Picking one fires the toggle
-  // and closes the sheet; the preset's instant is computed at tap time so it is
-  // always relative to now, not to when the screen mounted.
-  const eightySixOptionRows = EIGHTY_SIX_PRESETS.map((preset) => (
-    <TouchableOpacity
-      key={preset.key}
-      style={styles.sheetOptionRow}
-      onPress={() => {
-        const target = eightySixTarget;
-        setEightySixTarget(null);
-        if (target) void toggleMenuItemAvailability(target.id, false, preset.until());
-      }}
-      activeOpacity={0.7}
-    >
-      <Text style={styles.sheetOptionText}>{preset.label}</Text>
-      <View style={styles.sheetOptionRight}>
-        <Text style={styles.sheetOptionCount}>{preset.hint}</Text>
-      </View>
-    </TouchableOpacity>
-  ));
-
   // Search + refresh + select + filter cluster for the Tables tab. On tablet
   // it sits inline in the top bar beside the burger icon; on phone it keeps
   // its own row below (not enough width to fit alongside the burger + avatar).
   const tableControls = (
     <>
-      <View style={[styles.searchBox, isTablet && styles.searchBoxCompact]}>
-        <Ionicons name="search" size={15} color={QuinckleColors.textTertiary} />
-        <TextInput
-          value={searchText}
-          onChangeText={setSearchText}
-          placeholder="Search tables…"
-          placeholderTextColor={QuinckleColors.textTertiary}
-          style={styles.searchInput}
-        />
-      </View>
+      {searchOpen ? (
+        // Open search takes the whole row; × clears it and brings the row back.
+        <>
+          <View style={[styles.searchBox, isTablet && styles.searchBoxCompact, styles.searchBoxOpen]}>
+            <Ionicons name="search" size={15} color={QuinckleColors.textPrimary} />
+            <TextInput
+              value={searchText}
+              onChangeText={setSearchText}
+              placeholder="Search tables…"
+              placeholderTextColor={QuinckleColors.textTertiary}
+              style={styles.searchInput}
+              autoFocus
+              returnKeyType="search"
+            />
+          </View>
+          <TouchableOpacity style={styles.refreshTableBtn} onPress={() => { setSearchText(''); setSearchOpen(false); }} activeOpacity={0.7} accessibilityLabel="Close search">
+            <Ionicons name="close" size={17} color={QuinckleColors.textPrimary} />
+          </TouchableOpacity>
+        </>
+      ) : (
+      <>
+      <View style={styles.controlsSpacer} />
+      <TouchableOpacity style={styles.refreshTableBtn} onPress={() => setSearchOpen(true)} activeOpacity={0.7} accessibilityLabel="Search tables">
+        <Ionicons name="search" size={16} color={QuinckleColors.textPrimary} />
+      </TouchableOpacity>
 
       <TouchableOpacity
         style={styles.refreshTableBtn}
@@ -2365,6 +2251,8 @@ export default function StaffDashboard() {
         </Text>
         <Ionicons name="chevron-down" size={13} color={QuinckleColors.textTertiary} />
       </TouchableOpacity>
+      </>
+      )}
     </>
   );
 
@@ -2372,16 +2260,11 @@ export default function StaffDashboard() {
     <View style={[styles.container, { paddingTop: insets.top + Spacing.sm }]}>
       <View style={styles.topBar}>
         <View style={styles.topBarLeft}>
-          <Image
-            source={require('../../assets/images/logo/quinckle crew logo header.webp')}
-            style={styles.headerLogo}
-            resizeMode="contain"
-            accessibilityLabel="Quinckle Crew"
-          />
+          <HomeLogo />
 
           {/* Tablet: search/refresh/filter live inline beside the logo
               instead of their own row below — more width to spare here. */}
-          {activeTab === 'tables' && isTablet && (
+          {!menuOnly && activeTab === 'tables' && isTablet && (
             <View style={styles.topBarControls}>{tableControls}</View>
           )}
         </View>
@@ -2389,71 +2272,29 @@ export default function StaffDashboard() {
         {/* One toolbar on the right: review, cash, menu. A single container
             gives every icon the same height and centre line; the menu sits
             at the edge where people reach for it. */}
-        <View style={styles.headerGroup}>
-          {/* Attendance — swipe to clock in/out, inside the venue only. */}
-          {myClock.enabled && (
-            <>
-              <TouchableOpacity
-                style={styles.headerGroupBtn}
-                onPress={() => setShowAttendance(true)}
-                activeOpacity={0.6}
-                accessibilityLabel={myClock.clockedInSince ? 'Attendance, clocked in' : 'Attendance, not clocked in'}
-              >
-                <Ionicons name="finger-print-outline" size={21} color={QuinckleColors.textPrimary} />
-                {!!myClock.clockedInSince && <View style={styles.clockedInDot} />}
-              </TouchableOpacity>
-              <View style={styles.headerGroupDivider} />
-            </>
+        <View style={styles.headerRight}>
+          {showAreaPicker && activeTab === 'tables' && (
+            <AreaPickerButton onPress={() => setAreaSheetOpen(true)} counts={areaCounts} />
           )}
-
-          {/* Google review card — only when the owner has set a review link. */}
-          {reviewTarget && (
-            <>
-              <TouchableOpacity
-                style={styles.headerGroupBtn}
-                onPress={() => setShowReview(true)}
-                activeOpacity={0.6}
-                accessibilityLabel="Ask for a Google review"
-              >
-                <Ionicons name="star-outline" size={21} color={QuinckleColors.textPrimary} />
-              </TouchableOpacity>
-              <View style={styles.headerGroupDivider} />
-            </>
-          )}
-
-          {/* Cash-collection: pending requests + today's history. The badge
-              counts unresolved requests. */}
-          <TouchableOpacity
-            style={styles.headerGroupBtn}
-            onPress={() => router.push('/(staff)/cash-collection')}
-            activeOpacity={0.6}
-            accessibilityLabel="Cash collection"
-          >
-            <Ionicons name="cash-outline" size={22} color={QuinckleColors.textPrimary} />
-            {pendingCashCount > 0 && (
-              <View style={styles.cashBadge}>
-                <Text style={styles.cashBadgeText}>
-                  {pendingCashCount > 9 ? '9+' : String(pendingCashCount)}
-                </Text>
-              </View>
-            )}
-          </TouchableOpacity>
-          <View style={styles.headerGroupDivider} />
-
-          {/* Profile lives behind Menu → Profile, so the header carries one
-              nav affordance instead of two. */}
-          <TouchableOpacity
-            style={styles.headerGroupBtn}
-            onPress={() => router.push('/(staff)/more')}
-            activeOpacity={0.6}
-            accessibilityLabel="Menu"
-          >
-            <Ionicons name="menu" size={23} color={QuinckleColors.textPrimary} />
-          </TouchableOpacity>
+          {/* Attendance, the review card and cash collection live in More now;
+              ☰ carries a dot while cash requests wait. */}
+          <View style={styles.headerGroup}>
+            <TouchableOpacity
+              style={styles.headerGroupBtn}
+              onPress={() => router.push('/(staff)/more')}
+              activeOpacity={0.6}
+              accessibilityLabel={pendingCashCount > 0 ? `More, ${pendingCashCount} cash requests waiting` : 'More'}
+            >
+              <Ionicons name="menu" size={23} color={QuinckleColors.textPrimary} />
+              {pendingCashCount > 0 && <View style={styles.menuDot} />}
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
 
-      {activeTab === 'tables' ? (
+      {menuOnly ? (
+        <MenuBoard />
+      ) : activeTab === 'tables' ? (
         <>
           {/* Phone: no room beside the burger icon, so search/refresh/filter
               keep their own row. Tablet renders this cluster inline above. */}
@@ -2554,45 +2395,49 @@ export default function StaffDashboard() {
                         {/* Dark inner card */}
                         <View style={styles.tableCard}>
                           <View style={styles.cardHeader}>
-                            <View>
-                              <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.tableTitle}>T{String(item.number).padStart(2, '0')}</Text>
-                              {/* Occupied: seats sit under the number — the top-right corner is the timer notch. */}
-                              {isOccupied && (
-                                <View style={styles.seatsRowUnder}>
-                                  <Ionicons name="people-outline" size={11} color={QuinckleColors.textTertiary} />
-                                  <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.seatsText}>{item.seats} seats</Text>
+                            <View style={styles.titleShrink}>
+                              <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.tableTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{item.displayName || `T${String(item.number).padStart(2, '0')}`}</Text>
+                              {isOccupied && (item.groups?.length ?? 0) > 1 && (
+                                <View style={styles.groupsPill}>
+                                  <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.groupsPillText}>{item.groups!.length} groups</Text>
                                 </View>
                               )}
                             </View>
-                            {!isOccupied && (
-                              <View style={styles.seatsRow}>
-                                <Ionicons name="people-outline" size={11} color={QuinckleColors.textTertiary} />
-                                <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.seatsText}>{item.seats} seats</Text>
-                              </View>
-                            )}
                           </View>
                           <View style={styles.cardBottom}>
-                            {item.status === 'occupied' ? (
+                            {isOccupied ? (
                               // Right padding keeps the amount clear of the status notch.
                               <View style={styles.occupiedBottomLeftNotched}>
                                 <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.billAmount} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
                                   ₹{(item.billAmount ?? 0).toLocaleString()}
                                 </Text>
-                                {/* No "since 21:37" — the timer notch already says how the session stands.
-                                    Only a shared table gets a second line. */}
-                                {(item.groups?.length ?? 0) > 1 && (
-                                  <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.billSubtitle} numberOfLines={1}>
-                                    {item.groups!.length} groups
-                                  </Text>
-                                )}
-                              </View>
-                            ) : item.status === 'available' ? (
-                              <View style={styles.actionPrompt}>
-                                <Ionicons name="add" size={13} color={QuinckleColors.textTertiary} />
-                                <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.actionPromptText}>Start session</Text>
+                                <View style={styles.tableMeta}>
+                                  {/* Green QR: guests order by scanning. Red QR: staff-only table. */}
+                                  <Ionicons name="qr-code-outline" size={12} color={item.qrOrdering === false ? QuinckleColors.danger : QuinckleColors.success}
+                                    accessibilityLabel={item.qrOrdering === false ? 'Staff-only table' : 'Guests can order by QR'} />
+                                  <View style={styles.metaDot} />
+                                  <Ionicons name="people-outline" size={12} color={QuinckleColors.textTertiary} />
+                                  <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.metaText}>{item.seats}</Text>
+                                </View>
                               </View>
                             ) : (
-                              <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.actionPromptText}>Marked offline</Text>
+                              <View style={styles.freeBottomRow}>
+                                <View style={styles.tableMeta}>
+                                  {/* Green QR: guests order by scanning. Red QR: staff-only table. */}
+                                  <Ionicons name="qr-code-outline" size={12} color={item.qrOrdering === false ? QuinckleColors.danger : QuinckleColors.success}
+                                    accessibilityLabel={item.qrOrdering === false ? 'Staff-only table' : 'Guests can order by QR'} />
+                                  <View style={styles.metaDot} />
+                                  <Ionicons name="people-outline" size={12} color={QuinckleColors.textTertiary} />
+                                  <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.metaText}>{item.seats}</Text>
+                                </View>
+                                {item.status === 'available' ? (
+                                  <View style={styles.startPlus} accessibilityLabel="Start session">
+                                    <Ionicons name="add" size={17} color={QuinckleColors.textPrimary} />
+                                  </View>
+                                ) : (
+                                  <Text maxFontSizeMultiplier={CARD_FONT_CAP} style={styles.offlineText}>Offline</Text>
+                                )}
+                              </View>
                             )}
                           </View>
                         </View>
@@ -2675,205 +2520,6 @@ export default function StaffDashboard() {
             </ScrollView>
           )}
         </>
-      ) : activeTab === 'menu' ? (
-        <>
-          {/* Main menu view */}
-          {isLoadingMenu ? (
-            <MenuSkeleton />
-          ) : (
-            <ScrollView style={styles.tabContent} showsVerticalScrollIndicator={false}>
-              {/* Two shortcut tiles */}
-              <View style={styles.menuTileRow}>
-                <TouchableOpacity
-                  style={[styles.menuTile, { opacity: combos.length === 0 ? 0.45 : 1 }]}
-                  onPress={() => combos.length > 0 && router.push('/(staff)/combos')}
-                  activeOpacity={0.75}
-                >
-                  <LinearGradient
-                    colors={['rgba(245, 158, 11, 0.18)', 'rgba(255, 255, 255, 0.03)', 'transparent']}
-                    style={StyleSheet.absoluteFillObject}
-                    start={{ x: 0.5, y: 0 }}
-                    end={{ x: 0.5, y: 1 }}
-                  />
-                  <Image
-                    source={require('../../assets/images/icons/staff/menu/combo icon.webp')}
-                    style={styles.menuTileImg}
-                  />
-                  <View style={styles.menuTileTextCol}>
-                    <Text style={styles.menuTileLabel}>Combos</Text>
-                    <Text style={styles.menuTileCount}>{combos.length} deal{combos.length !== 1 ? 's' : ''}</Text>
-                  </View>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.menuTile, { opacity: !highlightedSection ? 0.45 : 1 }]}
-                  onPress={() => highlightedSection && router.push('/(staff)/featured')}
-                  activeOpacity={0.75}
-                >
-                  <LinearGradient
-                    colors={['rgba(0, 112, 244, 0.18)', 'rgba(255, 255, 255, 0.03)', 'transparent']}
-                    style={StyleSheet.absoluteFillObject}
-                    start={{ x: 0.5, y: 0 }}
-                    end={{ x: 0.5, y: 1 }}
-                  />
-                  <Image
-                    source={require('../../assets/images/icons/staff/menu/featured icon.webp')}
-                    style={styles.menuTileImg}
-                  />
-                  <View style={styles.menuTileTextCol}>
-                    <Text style={styles.menuTileLabel}>Featured</Text>
-                    <Text style={styles.menuTileCount}>
-                      {highlightedSection ? `${highlightedSection.itemIds?.length ?? 0} item${highlightedSection.itemIds?.length !== 1 ? 's' : ''}` : 'Not set'}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              </View>
-
-              {/* Add / edit items and combos (MENU_EDIT — the same capability
-                  that shows this tab). Kept as one self-contained button so the
-                  tab's own layout stays untouched. */}
-              <TouchableOpacity
-                onPress={() => router.push('/(staff)/menu-admin')}
-                activeOpacity={0.8}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 10,
-                  paddingHorizontal: 14,
-                  paddingVertical: 12,
-                  marginBottom: 12,
-                  borderRadius: 14,
-                  borderWidth: 1,
-                  borderColor: QuinckleColors.primarySoftBorder,
-                  backgroundColor: QuinckleColors.primarySoft,
-                }}
-              >
-                <Ionicons name="create-outline" size={18} color={QuinckleColors.primary} />
-                <Text style={{ flex: 1, color: QuinckleColors.textPrimary, fontWeight: '600', fontSize: 14 }}>
-                  Manage menu
-                </Text>
-                <Text style={{ color: QuinckleColors.textSecondary, fontSize: 12 }}>Add · edit · activity</Text>
-                <Ionicons name="chevron-forward" size={16} color={QuinckleColors.textMuted} />
-              </TouchableOpacity>
-
-              {/* Search + Refresh + Category chips */}
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <View style={[styles.searchBoxFull, { flex: 1, marginBottom: 0 }]}>
-                  <Ionicons name="search" size={15} color={QuinckleColors.textTertiary} />
-                  <TextInput
-                    style={styles.searchInput}
-                    placeholder="Search menu items…"
-                    placeholderTextColor={QuinckleColors.textTertiary}
-                    value={searchText}
-                    onChangeText={setSearchText}
-                  />
-                </View>
-                <TouchableOpacity
-                  onPress={() => { if (!refreshingMenu) void handleRefreshMenu(); }}
-                  style={styles.menuRefreshBtn}
-                  activeOpacity={0.7}
-                  accessibilityLabel="Refresh menu availability"
-                >
-                  {refreshingMenu
-                    ? <ActivityIndicator size="small" color={QuinckleColors.primary} />
-                    : <Ionicons name="refresh" size={18} color={QuinckleColors.primary} />}
-                </TouchableOpacity>
-              </View>
-
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipScroll} style={styles.chipRow}>
-                {menuCategories.map(cat => (
-                  <TouchableOpacity key={cat} style={[styles.chip, menuFilter === cat && styles.chipActive]} onPress={() => setMenuFilter(cat)}>
-                    <Text style={[styles.chipText, menuFilter === cat && styles.chipTextActive]}>{cat}</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-
-              {/* Menu Items */}
-              {menuData
-                .filter(item => {
-                  const q = searchText.trim().toLowerCase();
-                  // A search spans the WHOLE menu. Now that the tab opens on one
-                  // category instead of "All", scoping search to that category
-                  // would quietly hide matches sitting in the others.
-                  if (q) return item.name.toLowerCase().includes(q);
-                  return menuFilter === 'All' || item.category === menuFilter;
-                })
-                .map(item => {
-                  const hasMods = !!item.modifierGroups?.length;
-                  const expanded = expandedMenuItem === item.id;
-                  const offCount = item.modifierGroups?.reduce(
-                    (n, g) => n + g.options.filter(o => !o.available).length, 0) ?? 0;
-                  return (
-                  <View key={item.id} style={styles.menuItemCard}>
-                    <View style={styles.menuItemRow}>
-                      <TouchableOpacity
-                        style={styles.menuItemLeft}
-                        activeOpacity={hasMods ? 0.6 : 1}
-                        onPress={() => { if (hasMods) setExpandedMenuItem(expanded ? null : item.id); }}
-                      >
-                        {item.image
-                          ? <Image source={{ uri: item.image }} style={[styles.menuItemImage, !item.available && styles.dimmed]} />
-                          : <View style={[styles.menuItemImagePlaceholder, !item.available && styles.dimmed]}><Ionicons name="fast-food-outline" size={20} color={QuinckleColors.textTertiary} /></View>}
-                        <View style={styles.menuItemInfo}>
-                          <Text style={[styles.menuItemName, !item.available && styles.dimmedText]}>{item.name}</Text>
-                          <Text style={styles.menuItemPrice}>₹{item.price}</Text>
-                        </View>
-                        {hasMods && (
-                          <View style={styles.modCaret}>
-                            {offCount > 0 && !expanded && (
-                              <View style={styles.modOffBadge}><Text style={styles.modOffBadgeText}>{offCount} off</Text></View>
-                            )}
-                            <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={QuinckleColors.textTertiary} />
-                          </View>
-                        )}
-                      </TouchableOpacity>
-                      {!item.available && item.unavailableUntil && (
-                        <View style={styles.backAtBadge}>
-                          <Ionicons name="time-outline" size={11} color={QuinckleColors.textSecondary} />
-                          <Text style={styles.backAtBadgeText}>{formatBackAt(item.unavailableUntil)}</Text>
-                        </View>
-                      )}
-                      <TouchableOpacity
-                        onPress={() => onToggleMenuItemPress(item)}
-                        style={[styles.toggleBase, item.available ? styles.toggleOn : styles.toggleOff]}
-                      >
-                        <View style={[styles.toggleCircle, item.available ? styles.toggleCircleOn : styles.toggleCircleOff]} />
-                      </TouchableOpacity>
-                    </View>
-
-                    {expanded && hasMods && (
-                      <View style={styles.modOptionsWrap}>
-                        {item.modifierGroups!.map((group, gi) => (
-                          <View key={group.id}>
-                            {gi > 0 && <View style={styles.modGroupDivider} />}
-                            <View style={styles.modGroup}>
-                              <Text style={styles.modGroupName}>{group.name}</Text>
-                              {group.options.map(opt => (
-                                <View key={opt.id} style={styles.modOptionRow}>
-                                  <Text style={[styles.modOptionName, !opt.available && styles.dimmedText]} numberOfLines={1}>
-                                    {opt.name}{opt.priceAdjustment ? `  +₹${opt.priceAdjustment.toFixed(0)}` : ''}
-                                  </Text>
-                                  <TouchableOpacity
-                                    onPress={() => void toggleOptionAvailability(item.id, opt.id, !opt.available)}
-                                    style={[styles.toggleBaseSm, opt.available ? styles.toggleOn : styles.toggleOff]}
-                                  >
-                                    <View style={[styles.toggleCircleSm, opt.available ? styles.toggleCircleOn : styles.toggleCircleOff]} />
-                                  </TouchableOpacity>
-                                </View>
-                              ))}
-                            </View>
-                          </View>
-                        ))}
-                      </View>
-                    )}
-                  </View>
-                  );
-                })}
-              <View style={{ height: 120 }} />
-            </ScrollView>
-          )}
-        </>
-
       ) : activeTab === 'orders' ? (
         <View style={styles.tabContent}>
 
@@ -2971,7 +2617,7 @@ export default function StaffDashboard() {
               activeOpacity={0.75}
             >
               {refreshingTakeaway
-                ? <ActivityIndicator size="small" color={QuinckleColors.primary} />
+                ? <Spinner size="small" color={QuinckleColors.primary} />
                 : <Ionicons name="refresh" size={18} color={QuinckleColors.primary} />}
             </TouchableOpacity>
             <TouchableOpacity
@@ -3157,7 +2803,7 @@ export default function StaffDashboard() {
         </View>
       ) : null}
 
-      {/* End-of-service multi-select action bar — floats above the navbar. */}
+      {/* End-of-service multi-select action bar — stands in for the navbar. */}
       {activeTab === 'tables' && selectMode && (
         <View style={[styles.selectBar, { paddingBottom: insets.bottom + Spacing.sm }]}>
           <TouchableOpacity style={styles.selectCancel} onPress={exitSelectMode} activeOpacity={0.7}>
@@ -3191,11 +2837,13 @@ export default function StaffDashboard() {
         onDismiss={() => setUndo(null)}
       />
 
-      <BottomNavbar
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-        tabs={navTabs}
-      />
+      {!(activeTab === 'tables' && selectMode) && (
+        <BottomNavbar
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          tabs={navTabs}
+        />
+      )}
 
       {/* Filter tables — centered modal on tablet-landscape, bottom sheet elsewhere */}
       {isWide ? (
@@ -3208,25 +2856,12 @@ export default function StaffDashboard() {
         </BottomSheet>
       )}
 
-      {/* "When does it come back?" — asked every time an item is 86'd, so a
-          dish is never lost to the menu because nobody remembered it. */}
-      {isWide ? (
-        <CenteredModal
-          visible={!!eightySixTarget}
-          onClose={() => setEightySixTarget(null)}
-          title={eightySixTarget ? `When does ${eightySixTarget.name} come back?` : 'When does it come back?'}
-        >
-          <View style={styles.sheetBody}>{eightySixOptionRows}</View>
-        </CenteredModal>
-      ) : (
-        <BottomSheet
-          visible={!!eightySixTarget}
-          onClose={() => setEightySixTarget(null)}
-          title={eightySixTarget ? `When does ${eightySixTarget.name} come back?` : 'When does it come back?'}
-        >
-          <View style={styles.sheetBody}>{eightySixOptionRows}</View>
-        </BottomSheet>
-      )}
+      <AreaPickerSheet visible={areaSheetOpen} onClose={() => setAreaSheetOpen(false)} counts={areaCounts} />
+      <TakeawayAreaSheet
+        visible={takeawayAreaAsk}
+        onClose={() => setTakeawayAreaAsk(false)}
+        onPick={() => { setTakeawayAreaAsk(false); openTakeawayOrder(); }}
+      />
 
       {myClock.enabled && (
         <AttendanceSheet
@@ -3425,6 +3060,15 @@ export default function StaffDashboard() {
 }
 
 const styles = StyleSheet.create({
+  titleShrink: { flexShrink: 1 },
+  groupsPill: { alignSelf: 'flex-start', marginTop: 6, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, borderWidth: 1, borderColor: QuinckleColors.borderStrong },
+  groupsPillText: { fontSize: 11, fontWeight: '600', color: QuinckleColors.textSecondary },
+  tableMeta: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+  metaDot: { width: 3, height: 3, borderRadius: 1.5, backgroundColor: 'rgba(255,255,255,0.25)', marginHorizontal: 2 },
+  metaText: { fontSize: 11.5, fontWeight: '600', color: QuinckleColors.textTertiary, fontVariant: ['tabular-nums'] },
+  freeBottomRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  startPlus: { width: 30, height: 30, borderRadius: 15, borderWidth: 1, borderColor: QuinckleColors.borderStrong, backgroundColor: QuinckleColors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
+  offlineText: { fontSize: 11.5, fontWeight: '600', color: QuinckleColors.textTertiary },
   container: {
     flex: 1,
     paddingHorizontal: Spacing.lg,
@@ -3443,17 +3087,6 @@ const styles = StyleSheet.create({
   },
   sheetOptionRowActive: { backgroundColor: QuinckleColors.surfaceMutedHover },
   // "Back 6 AM" pill on a temporarily-86'd item row.
-  backAtBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: Radius.sm,
-    backgroundColor: QuinckleColors.surfaceMuted,
-    marginRight: Spacing.sm,
-  },
-  backAtBadgeText: { color: QuinckleColors.textSecondary, fontSize: 11, fontWeight: '600' },
   sheetOptionText: { color: QuinckleColors.textSecondary, fontSize: 15, fontWeight: '500' },
   sheetOptionTextActive: { color: QuinckleColors.textPrimary, fontWeight: '700' },
   sheetOptionRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -3495,12 +3128,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-  },
-  headerLogo: {
-    // The wordmark is 612×180; 102×30 keeps it crisp at that ratio.
-    width: 102,
-    height: 30,
-    flexShrink: 1,
   },
   brandGroup: {
     gap: 4,
@@ -3643,32 +3270,16 @@ const styles = StyleSheet.create({
   },
   // Inline in the tablet top bar, next to the burger icon — kept narrow so
   // it doesn't crowd out the avatar/cash icons on the right.
+  // Tablet top bar: room to type without squashing the buttons beside it.
   searchBoxCompact: {
-    flex: 0,
-    width: 220,
+    flex: 1,
+    minWidth: 200,
+    maxWidth: 360,
   },
-  searchBoxFull: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: QuinckleColors.surfaceMuted,
-    borderColor: QuinckleColors.border,
-    borderWidth: 1,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    height: 44,
-    gap: Spacing.sm,
-    marginBottom: Spacing.md,
-  },
-  menuRefreshBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: QuinckleColors.border,
-    backgroundColor: QuinckleColors.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  searchBoxOpen: { borderColor: 'rgba(255,255,255,0.22)' },
+  controlsSpacer: { flex: 1 },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  menuDot: { position: 'absolute', top: 7, right: 9, width: 8, height: 8, borderRadius: 4, backgroundColor: QuinckleColors.danger, borderWidth: 1.5, borderColor: QuinckleColors.surface },
   searchInput: {
     flex: 1,
     color: QuinckleColors.textPrimary,
@@ -3752,7 +3363,7 @@ const styles = StyleSheet.create({
   },
 
   listContent: {
-    paddingBottom: 100,
+    paddingBottom: 124,
   },
   tableGrid: {
     flexDirection: 'row',
@@ -4048,38 +3659,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 
-  chipRow: {
-    marginBottom: Spacing.md,
-    flexGrow: 0,
-  },
-  chipScroll: {
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.lg,
-  },
-  chip: {
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: 10,
-    borderRadius: Radius.pill,
-    backgroundColor: QuinckleColors.surfaceMuted,
-    borderWidth: 1,
-    borderColor: QuinckleColors.border,
-  },
-  chipActive: {
-    backgroundColor: QuinckleColors.primarySoft,
-    borderColor: QuinckleColors.primarySoftBorder,
-  },
-  chipText: {
-    color: QuinckleColors.textSecondary,
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  chipTextActive: {
-    color: QuinckleColors.primary,
-    fontWeight: '600',
-  },
 
   menuListContent: {
-    paddingBottom: 100,
+    paddingBottom: 124,
   },
   menuSection: { marginBottom: 20 },
   menuSectionHeader: { paddingHorizontal: 16, marginBottom: 10 },
@@ -4089,47 +3671,6 @@ const styles = StyleSheet.create({
   featuredCardImgPlaceholder: { alignItems: 'center' as const, justifyContent: 'center' as const },
 
   // Two shortcut tiles
-  menuTileRow: {
-    flexDirection: 'row' as const,
-    gap: 12,
-    marginBottom: 16,
-    marginTop: 4,
-  },
-  menuTile: {
-    flex: 1,
-    backgroundColor: 'rgba(20,20,22,0.6)',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
-    padding: 16,
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    overflow: 'hidden',
-  },
-  menuTileTextCol: {
-    alignItems: 'center',
-    gap: 2,
-  },
-  menuTileImg: {
-    width: 140,
-    height: 140,
-    resizeMode: 'contain',
-    marginTop: -25,
-    marginBottom: -35,
-  },
-  menuTileLabel: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: QuinckleColors.textPrimary,
-    letterSpacing: -0.3,
-  },
-  menuTileCount: {
-    fontSize: 11,
-    color: QuinckleColors.textTertiary,
-    fontWeight: '500',
-  },
 
   // Sub-screen header
   subScreenHeader: {
@@ -4265,148 +3806,7 @@ const styles = StyleSheet.create({
   comboBadgeText: { fontSize: 9, fontWeight: '800', color: '#fff', letterSpacing: 0.4 },
   comboCardPrice: { fontSize: 15, fontWeight: '800', color: QuinckleColors.primary },
   comboCardOrig: { fontSize: 12, color: QuinckleColors.textTertiary, textDecorationLine: 'line-through' as const },
-  menuItemCard: {
-    borderBottomWidth: 1,
-    borderBottomColor: QuinckleColors.borderSubtle,
-  },
-  menuItemRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: Spacing.md,
-  },
-  menuItemLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    gap: Spacing.md,
-  },
-  menuItemImage: {
-    width: 58,
-    height: 58,
-    borderRadius: Radius.sm,
-    backgroundColor: QuinckleColors.surfaceMuted,
-  },
-  menuItemImagePlaceholder: {
-    width: 58,
-    height: 58,
-    borderRadius: Radius.sm,
-    backgroundColor: QuinckleColors.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  menuItemInfo: {
-    flex: 1,
-    gap: 2,
-  },
-  menuItemName: {
-    color: QuinckleColors.textPrimary,
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  menuItemPrice: {
-    color: QuinckleColors.textSecondary,
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  dimmed: {
-    opacity: 0.4,
-  },
-  dimmedText: {
-    color: QuinckleColors.textTertiary,
-  },
-  toggleBase: {
-    width: 44,
-    height: 26,
-    borderRadius: 13,
-    padding: 3,
-    justifyContent: 'center',
-  },
-  toggleOn: {
-    backgroundColor: QuinckleColors.success,
-  },
-  toggleOff: {
-    backgroundColor: QuinckleColors.surfaceMutedHover,
-  },
-  toggleCircle: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: '#fff',
-  },
-  toggleCircleOn: {
-    alignSelf: 'flex-end',
-  },
-  toggleCircleOff: {
-    alignSelf: 'flex-start',
-  },
   // ── Modifier (variant) availability sub-rows ──
-  modCaret: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginLeft: 4,
-  },
-  modOffBadge: {
-    backgroundColor: QuinckleColors.warningSoft,
-    borderRadius: Radius.sm,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  modOffBadgeText: {
-    color: QuinckleColors.warning,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  modOptionsWrap: {
-    backgroundColor: QuinckleColors.surfaceMuted,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    borderColor: QuinckleColors.borderSubtle,
-    paddingHorizontal: Spacing.md,
-    marginBottom: Spacing.md,
-  },
-  modGroup: {
-    paddingVertical: Spacing.sm,
-  },
-  modGroupName: {
-    color: QuinckleColors.textTertiary,
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-    marginBottom: 2,
-  },
-  modOptionRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 7,
-  },
-  modGroupDivider: {
-    height: 1,
-    backgroundColor: QuinckleColors.borderSubtle,
-  },
-  modOptionName: {
-    flex: 1,
-    color: QuinckleColors.textPrimary,
-    fontSize: 14,
-    fontWeight: '500',
-    paddingRight: Spacing.md,
-  },
-  toggleBaseSm: {
-    width: 38,
-    height: 22,
-    borderRadius: 11,
-    padding: 3,
-    justifyContent: 'center',
-  },
-  toggleCircleSm: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: '#fff',
-  },
 
   sectionHeading: {
     paddingVertical: Spacing.md,
@@ -4426,7 +3826,7 @@ const styles = StyleSheet.create({
 
   orderListContent: {
     flexGrow: 1,
-    paddingBottom: 100,
+    paddingBottom: 124,
   },
   segmentWrap: {
     marginBottom: Spacing.md,
@@ -4485,7 +3885,7 @@ const styles = StyleSheet.create({
   },
 
   activityListContent: {
-    paddingBottom: 100,
+    paddingBottom: 124,
   },
   activityItem: {
     paddingVertical: Spacing.md,

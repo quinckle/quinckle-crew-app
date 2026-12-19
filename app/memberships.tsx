@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  StyleSheet, Text, View, ScrollView, TextInput, TouchableOpacity, ActivityIndicator,
+  StyleSheet, Text, View, ScrollView, TextInput, TouchableOpacity,
 } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
+import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { crewMemberships, type CrewMembershipTier, type CrewMember } from '../services/api';
 import { QuinckleColors } from '../constants/Colors';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 export default function Memberships() {
   const insets = useSafeAreaInsets();
@@ -87,13 +90,9 @@ export default function Memberships() {
       </View>
 
       {loading ? (
-        <View style={styles.center}><ActivityIndicator color={QuinckleColors.primary} /></View>
+        <View style={styles.center}><LogoLoader label="Loading memberships" /></View>
       ) : tiers.length === 0 ? (
-        <View style={styles.center}>
-          <Ionicons name="ribbon-outline" size={34} color={QuinckleColors.textTertiary} />
-          <Text style={styles.emptyTitle}>No membership tiers yet</Text>
-          <Text style={styles.emptySub}>Ask the owner to create a tier from the web dashboard, then you can enrol customers here.</Text>
-        </View>
+        <EmptyState title={'No membership tiers yet'} body={'Ask the owner to create a tier from the web dashboard, then you can enrol customers here.'} />
       ) : (
         <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: insets.bottom + 40 }} keyboardShouldPersistTaps="handled">
           {/* Enrol form */}
@@ -144,7 +143,7 @@ export default function Memberships() {
             activeOpacity={0.85}
             style={[styles.enrolBtn, enrolling && { opacity: 0.6 }]}
           >
-            {enrolling ? <ActivityIndicator color="#fff" size="small" /> : <Text style={styles.enrolBtnText}>Enrol member</Text>}
+            {enrolling ? <Spinner color="#fff" size="small" /> : <Text style={styles.enrolBtnText}>Enrol member</Text>}
           </TouchableOpacity>
 
           {/* Members list */}

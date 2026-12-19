@@ -1,5 +1,7 @@
 import React, { useCallback, useState } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
+import { StyleSheet, Text, View, TouchableOpacity, ScrollView } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
+import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
@@ -59,7 +61,7 @@ export default function ZReportScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.center}><ActivityIndicator color={QuinckleColors.primary} /></View>
+        <View style={styles.center}><LogoLoader label="Loading the day report" /></View>
       ) : !z ? (
         <View style={styles.center}><Text style={styles.metaText}>No data</Text></View>
       ) : (
@@ -141,10 +143,10 @@ export default function ZReportScreen() {
       {z && !loading && (
         <View style={[styles.actionBar, { paddingBottom: insets.bottom + 12 }]}>
           <TouchableOpacity style={styles.secondaryBtn} onPress={doPrint} disabled={printing} activeOpacity={0.85}>
-            {printing ? <ActivityIndicator color={QuinckleColors.textPrimary} /> : <><Ionicons name="print-outline" size={18} color={QuinckleColors.textPrimary} /><Text style={styles.secondaryBtnText}>Print</Text></>}
+            {printing ? <Spinner color={QuinckleColors.textPrimary} /> : <><Ionicons name="print-outline" size={18} color={QuinckleColors.textPrimary} /><Text style={styles.secondaryBtnText}>Print</Text></>}
           </TouchableOpacity>
           <TouchableOpacity style={styles.primaryBtn} onPress={doEmail} disabled={emailing} activeOpacity={0.85}>
-            {emailing ? <ActivityIndicator color="#fff" /> : <><Ionicons name="mail-outline" size={18} color="#fff" /><Text style={styles.primaryBtnText}>Email owner</Text></>}
+            {emailing ? <Spinner color="#fff" /> : <><Ionicons name="mail-outline" size={18} color="#fff" /><Text style={styles.primaryBtnText}>Email owner</Text></>}
           </TouchableOpacity>
         </View>
       )}

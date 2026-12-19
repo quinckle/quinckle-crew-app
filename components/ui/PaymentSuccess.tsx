@@ -9,7 +9,8 @@
  */
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { QuinckleColors as C, Radius, Spacing } from '../../constants/Colors';
@@ -159,7 +160,7 @@ export function PaymentSuccess({ info, tint, onDone }: {
                   <Animated.View key={r.key} style={[s.row, i > 0 && s.rowDivider, lift(rowIn[i], 10)]}>
                     <Ionicons name={r.icon} size={19} color={C.textSecondary} />
                     <Text style={s.rowText} numberOfLines={1}>{r.label}</Text>
-                    {r.state === 'busy' ? <ActivityIndicator size="small" color={C.textSecondary} />
+                    {r.state === 'busy' ? <Spinner size="small" color={C.textSecondary} />
                       : <Ionicons name={r.state === 'done' ? 'checkmark' : 'alert-circle'} size={19} color={r.state === 'done' ? C.success : C.warning} />}
                   </Animated.View>
                 ))}

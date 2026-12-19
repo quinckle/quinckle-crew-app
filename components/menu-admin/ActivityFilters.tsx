@@ -7,7 +7,8 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import { QuinckleColors, Radius, Spacing, Typography } from '@/constants/Colors';
 import { BottomSheet } from '@/components/menu-admin/BottomSheet';
@@ -61,7 +62,7 @@ export function ActorSheet({
     <BottomSheet visible={visible} onClose={onClose} title="Done by" maxHeightRatio={0.75}>
       <View style={styles.sheetBody}>
         <Option label="Anyone" on={!value} onPress={() => pick(null)} />
-        {!actors && !error && <ActivityIndicator style={{ marginVertical: Spacing.lg }} color={QuinckleColors.primary} />}
+        {!actors && !error && <Spinner style={{ marginVertical: Spacing.lg }} color={QuinckleColors.primary} />}
         {error && <Text style={styles.error}>{error}</Text>}
         {actors?.map((a) => (
           <Option

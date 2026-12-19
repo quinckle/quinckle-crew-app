@@ -8,7 +8,8 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -159,7 +160,7 @@ export default function MenuActivityScreen() {
 
   const footer = (
     <View style={styles.footer}>
-      {loading && <ActivityIndicator color={QuinckleColors.primary} />}
+      {loading && <Spinner color={QuinckleColors.primary} />}
       {error && (
         <TouchableOpacity onPress={rows.length ? () => { setError(null); void loadMore(); } : loadFirst} activeOpacity={0.7}>
           <Text style={activityStyles.error}>{error} · Tap to retry</Text>

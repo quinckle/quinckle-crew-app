@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Animated,
   KeyboardAvoidingView,
   Platform,
@@ -12,6 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import * as Haptics from 'expo-haptics';
 import { QuinckleColors, Radius, Spacing, Typography } from '../constants/Colors';
 import { useAuth } from '../context/AuthContext';
@@ -411,7 +411,7 @@ export default function LoginScreen() {
           disabled={ctaDisabled}
         >
           {isLoading ? (
-            <ActivityIndicator color="#fff" size="small" />
+            <Spinner color="#fff" size="small" />
           ) : (
             <Text style={styles.ctaText}>
               {step === 'phone' ? 'Send Code' : 'Verify & Continue'}

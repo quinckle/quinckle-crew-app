@@ -7,7 +7,6 @@
 
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Image,
   RefreshControl,
   ScrollView,
@@ -18,6 +17,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -30,6 +30,7 @@ import {
   type DineMenuCategory,
   type DineMenuItem,
 } from '@/services/menuAdmin';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 type Tab = 'items' | 'combos' | 'history';
 
@@ -209,7 +210,7 @@ export default function MenuAdminScreen() {
       )}
 
       {loading ? (
-        <ActivityIndicator style={{ marginTop: Spacing.xl }} color={QuinckleColors.primary} />
+        <LogoLoader label="Loading the menu" style={{ marginTop: Spacing.xl }} />
       ) : (
         <ScrollView
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Spacing.xl }]}
@@ -250,7 +251,7 @@ export default function MenuAdminScreen() {
             </View>
           ))}
           {tab === 'items' && visibleCategories.length === 0 && !error && (
-            <Text style={styles.empty}>{q ? 'No items match.' : 'No items yet — add the first one.'}</Text>
+            q ? <Text style={styles.empty}>No items match.</Text> : <EmptyState title="No dishes yet" body="Add the first one with the + button." />
           )}
 
           {tab === 'combos' && visibleCombos.map((combo) => (

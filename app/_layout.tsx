@@ -10,6 +10,7 @@ import { QuinckleColors } from '@/constants/Colors';
 import { initPrinter } from '@/services/printer';
 import { registerPrintSinkRunner, watchPrintSinkLifecycle } from '@/services/printSink';
 import { watchForOtaUpdates } from '@/services/otaUpdate';
+import { LaunchSplash } from '@/components/splash/LaunchSplash';
 import { OtaUpdateOverlay } from '@/components/ui/OtaUpdateOverlay';
 import { AnniversarySheet } from '@/components/ui/AnniversarySheet';
 import { isSpokenNewOrderNotification } from '@/services/voiceAlerts';
@@ -109,6 +110,8 @@ export default function RootLayout() {
         />
         </ConnectivityFrame>
         </AutoLockArea>
+        {/* The launch logo, until the first screen is ready behind it. */}
+        <LaunchSplash />
         {/* "Updating Quinckle Crew" while a pushed update installs, instead of a blank reload. */}
         <OtaUpdateOverlay />
         {/* Quinckle's 1st anniversary, once per device, 13–23 Dec 2026 */}

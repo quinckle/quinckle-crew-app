@@ -15,7 +15,6 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Modal,
   StyleSheet,
   Text,
@@ -23,6 +22,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { QuinckleColors, Radius, Spacing } from '../../constants/Colors';
 import { crewSessions } from '../../services/api';
 import { ReasonChips } from './ReasonSheet';
@@ -227,7 +227,7 @@ export function GiveDiscountModal({
                 activeOpacity={0.85}
               >
                 {applying ? (
-                  <ActivityIndicator color="#fff" size="small" />
+                  <Spinner color="#fff" size="small" />
                 ) : (
                   <Text style={styles.confirmText}>Apply</Text>
                 )}

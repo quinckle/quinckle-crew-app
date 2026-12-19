@@ -4,7 +4,8 @@
  * The phone becomes that person's own device, already signed in.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -126,7 +127,7 @@ export default function Invite({ onBack, onJoined }: { onBack?: () => void; onJo
             disabled={off}
             accessibilityRole="button"
           >
-            {busy ? <ActivityIndicator color="#fff" size="small" /> : <Text style={au.ctaText}>Join</Text>}
+            {busy ? <Spinner color="#fff" size="small" /> : <Text style={au.ctaText}>Join</Text>}
           </TouchableOpacity>
         </View>
       </Arrive>

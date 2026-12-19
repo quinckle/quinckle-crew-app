@@ -27,9 +27,11 @@
  */
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, KeyboardAvoidingView, Linking, Modal, Platform,
+  FlatList, KeyboardAvoidingView, Linking, Modal, Platform,
   RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
+import { Spinner } from '@/components/ui/Spinner';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -213,7 +215,7 @@ export function DeliveryBoard({ embedded = false }: { embedded?: boolean }) {
   if (loading) {
     return frame(
       <View style={[styles.center, { flex: 1 }]}>
-        <ActivityIndicator color={QuinckleColors.primary} />
+        <LogoLoader label="Loading deliveries" />
       </View>,
     );
   }
@@ -282,7 +284,7 @@ export function DeliveryBoard({ embedded = false }: { embedded?: boolean }) {
           accessibilityLabel="Refresh deliveries"
         >
           {refreshing
-            ? <ActivityIndicator size="small" color={QuinckleColors.primary} />
+            ? <Spinner size="small" color={QuinckleColors.primary} />
             : <Ionicons name="refresh" size={18} color={QuinckleColors.primary} />}
         </TouchableOpacity>
 
@@ -492,7 +494,7 @@ function RiderFloatCard({
         disabled={busy}
         activeOpacity={0.85}
       >
-        {busy ? <ActivityIndicator color="#fff" /> : (
+        {busy ? <Spinner color="#fff" /> : (
           <>
             <Ionicons name="cash-outline" size={17} color="#fff" />
             <Text style={[styles.actionText, { color: '#fff' }]}>
@@ -563,7 +565,7 @@ function ActionSheet({
             </TouchableOpacity>
           </View>
 
-          {busy && <ActivityIndicator color={QuinckleColors.primary} style={{ marginVertical: Spacing.md }} />}
+          {busy && <Spinner color={QuinckleColors.primary} style={{ marginVertical: Spacing.md }} />}
 
           {/* ── Hand the bag to a rider ── */}
           {mode === 'dispatch' && (
@@ -775,7 +777,7 @@ function NewDeliverySheet({
               onPress={submit}
               disabled={!ready || busy}
             >
-              {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>Create & add items</Text>}
+              {busy ? <Spinner color="#fff" /> : <Text style={styles.primaryBtnText}>Create & add items</Text>}
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.closeBtn} onPress={onClose}>

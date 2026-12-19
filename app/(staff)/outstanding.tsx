@@ -1,7 +1,9 @@
 import React, { useCallback, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Modal, RefreshControl, StyleSheet, Text, TouchableOpacity, View,
+  FlatList, Modal, RefreshControl, StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
+import { Spinner } from '@/components/ui/Spinner';
 import { Stack, useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,6 +13,7 @@ import { ReasonChips } from '../../components/ui/ReasonSheet';
 import { useManagerApproval } from '../../components/ui/ManagerPinSheet';
 import { WAIVE_REASONS, isReasonComplete, toReasonPayload } from '../../constants/adjustmentReasons';
 import { isOffPremise, channelLabel, locationLabel as channelLocationLabel } from '../../constants/channel';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 function timeAgo(iso: string): string {
   const mins = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
@@ -151,7 +154,7 @@ export default function OutstandingScreen() {
       </View>
 
       {loading ? (
-        <View style={s.center}><ActivityIndicator color={QuinckleColors.primary} /></View>
+        <View style={s.center}><LogoLoader label="Loading unpaid bills" /></View>
       ) : (
         <FlatList
           data={groups}
@@ -160,10 +163,7 @@ export default function OutstandingScreen() {
           contentContainerStyle={{ padding: Spacing.lg, paddingBottom: insets.bottom + 40 }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={QuinckleColors.primary} />}
           ListEmptyComponent={
-            <View style={s.empty}>
-              <Ionicons name="checkmark-done-circle-outline" size={42} color={QuinckleColors.textTertiary} style={{ opacity: 0.5 }} />
-              <Text style={s.emptyText}>Nothing outstanding. Every table is settled.</Text>
-            </View>
+            <EmptyState title="Nothing outstanding" body="Every table is settled." />
           }
         />
       )}
@@ -197,7 +197,7 @@ export default function OutstandingScreen() {
                 onPress={submitWaive}
                 disabled={!isReasonComplete(waiveCode, waiveReason) || waiving}
               >
-                {waiving ? <ActivityIndicator color="#fff" size="small" /> : <Text style={s.confirmBtnText}>Waive</Text>}
+                {waiving ? <Spinner color="#fff" size="small" /> : <Text style={s.confirmBtnText}>Waive</Text>}
               </TouchableOpacity>
             </View>
           </View>

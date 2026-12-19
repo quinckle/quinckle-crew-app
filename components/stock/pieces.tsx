@@ -4,7 +4,8 @@
  */
 
 import React, { useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import { QuinckleColors as C, Radius, Spacing } from '../../constants/Colors';
 import {
@@ -112,7 +113,7 @@ export function PrimaryButton({ label, onPress, busy, disabled }: {
       style={[s.primary, (disabled || busy) && { opacity: 0.55 }]}
       onPress={onPress} disabled={disabled || busy} activeOpacity={0.85}
     >
-      {busy ? <ActivityIndicator color="#fff" /> : <Text style={s.primaryText}>{label}</Text>}
+      {busy ? <Spinner color="#fff" /> : <Text style={s.primaryText}>{label}</Text>}
     </TouchableOpacity>
   );
 }

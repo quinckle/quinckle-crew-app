@@ -5,12 +5,13 @@ import {
   View,
   FlatList,
   TouchableOpacity,
-  ActivityIndicator,
   RefreshControl,
   TextInput,
   Animated,
   Easing,
 } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
+import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -663,7 +664,7 @@ export default function OrderLedger() {
         ListEmptyComponent={
           <View style={styles.emptyState}>
             {loading ? (
-              <ActivityIndicator size="small" color={QuinckleColors.primary} />
+              <LogoLoader label="Loading orders" />
             ) : error ? (
               <>
                 <Ionicons name="alert-circle-outline" size={32} color={QuinckleColors.danger} />
@@ -683,7 +684,7 @@ export default function OrderLedger() {
         ListFooterComponent={
           loadingMore ? (
             <View style={styles.footerLoad}>
-              <ActivityIndicator size="small" color={QuinckleColors.primary} />
+              <Spinner size="small" color={QuinckleColors.primary} />
             </View>
           ) : null
         }

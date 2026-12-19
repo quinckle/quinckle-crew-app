@@ -5,14 +5,15 @@ import {
   View,
   FlatList,
   TouchableOpacity,
-  ActivityIndicator,
 } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
 import { crewPayments } from '../../services/api';
 import { QuinckleColors, Radius, Spacing } from '../../constants/Colors';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 export default function CashLedger() {
   const insets = useSafeAreaInsets();
@@ -52,12 +53,9 @@ export default function CashLedger() {
         ListEmptyComponent={
           <View style={styles.emptyState}>
             {isLoadingLedger ? (
-              <ActivityIndicator size="small" color={QuinckleColors.primary} />
+              <LogoLoader label="Loading the cash ledger" />
             ) : (
-              <>
-                <Ionicons name="wallet-outline" size={32} color={QuinckleColors.textTertiary} />
-                <Text style={styles.emptyText}>No cash collections logged yet.</Text>
-              </>
+              <EmptyState title="No cash collected yet" body="Cash you collect at tables shows up here." />
             )}
           </View>
         }

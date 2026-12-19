@@ -20,7 +20,6 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   AppState,
   Modal,
   Pressable,
@@ -31,6 +30,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
+import { Spinner } from '@/components/ui/Spinner';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -374,7 +375,7 @@ export default function AttendanceStationScreen() {
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator color={QuinckleColors.primary} />
+          <LogoLoader label="Loading staff" />
         </View>
       ) : loadError ? (
         <View style={styles.center}>
@@ -437,7 +438,7 @@ export default function AttendanceStationScreen() {
               accessibilityLabel="Undo the last clock action"
             >
               {undoBusy ? (
-                <ActivityIndicator color={QuinckleColors.primary} size="small" />
+                <Spinner color={QuinckleColors.primary} size="small" />
               ) : (
                 <Text style={styles.undoText}>Undo</Text>
               )}
@@ -511,7 +512,7 @@ export default function AttendanceStationScreen() {
               disabled={pin.length < PIN_MIN || submitting}
             >
               {submitting ? (
-                <ActivityIndicator color="#fff" size="small" />
+                <Spinner color="#fff" size="small" />
               ) : (
                 <Text style={styles.confirmText}>
                   {mode === 'in' ? 'Clock in' : 'Clock out'}

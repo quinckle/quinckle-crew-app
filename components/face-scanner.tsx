@@ -24,7 +24,6 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Dimensions,
   Modal,
   StyleSheet,
@@ -32,6 +31,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -251,7 +251,7 @@ export default function FaceScanner({
           <View style={auto ? styles.viewportLarge : styles.viewport}>
             {!permission ? (
               <View style={styles.center}>
-                <ActivityIndicator color={QuinckleColors.primary} />
+                <Spinner color={QuinckleColors.primary} />
               </View>
             ) : !showCamera ? (
               <View style={styles.center}>
@@ -307,7 +307,7 @@ export default function FaceScanner({
               disabled={pending || !showCamera}
             >
               {pending ? (
-                <ActivityIndicator color="#fff" size="small" />
+                <Spinner color="#fff" size="small" />
               ) : (
                 <Text style={styles.actionText}>{actionLabel}</Text>
               )}

@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState, useRef } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Animated,
   Dimensions,
@@ -11,6 +10,7 @@ import {
   View,
   Linking,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { Stack, useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -531,7 +531,7 @@ export default function CashCollectionScreen() {
                           activeOpacity={0.8}
                         >
                           {intentBusy || orderBusy
-                            ? <ActivityIndicator color="#fff" size="small" />
+                            ? <Spinner color="#fff" size="small" />
                             : <Text style={s.collectBtnText}>Confirm Paid</Text>}
                         </TouchableOpacity>
                       ) : (
@@ -542,7 +542,7 @@ export default function CashCollectionScreen() {
                           activeOpacity={0.8}
                         >
                           {busy
-                            ? <ActivityIndicator color="#fff" size="small" />
+                            ? <Spinner color="#fff" size="small" />
                             : <Text style={s.collectBtnText}>Collect</Text>}
                         </TouchableOpacity>
                       )}

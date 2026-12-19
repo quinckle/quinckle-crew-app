@@ -7,7 +7,8 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { QuinckleColors, Radius, Spacing, Typography } from '@/constants/Colors';
@@ -70,7 +71,7 @@ export function MenuActivityPreview({
         <Ionicons name="chevron-forward" size={14} color={QuinckleColors.primary} />
       </TouchableOpacity>
 
-      {!rows && !error && <ActivityIndicator style={{ marginVertical: Spacing.md }} color={QuinckleColors.primary} />}
+      {!rows && !error && <Spinner style={{ marginVertical: Spacing.md }} color={QuinckleColors.primary} />}
       {error && (
         <TouchableOpacity onPress={load} activeOpacity={0.7}>
           <Text style={activityStyles.error}>{error} · Tap to retry</Text>

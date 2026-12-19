@@ -12,10 +12,10 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  ActivityIndicator,
   TextInput,
   Platform,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
@@ -724,7 +724,7 @@ export default function PrinterScreen() {
                       <Text style={styles.printerDefault}>Default for bills</Text>
                     )}
                   </View>
-                  {busy && <ActivityIndicator size="small" color={QuinckleColors.primary} />}
+                  {busy && <Spinner size="small" color={QuinckleColors.primary} />}
                 </View>
 
                 <View style={styles.printerActions}>
@@ -854,7 +854,7 @@ export default function PrinterScreen() {
               activeOpacity={0.75}
             >
               {isTesting
-                ? <ActivityIndicator size="small" color={QuinckleColors.primary} />
+                ? <Spinner size="small" color={QuinckleColors.primary} />
                 : <Ionicons name="print-outline" size={18} color={QuinckleColors.primary} />
               }
               <Text style={styles.actionBtnText}>Print test page</Text>
@@ -880,7 +880,7 @@ export default function PrinterScreen() {
               activeOpacity={0.75}
             >
               {isUnpairing
-                ? <ActivityIndicator size="small" color={QuinckleColors.danger} />
+                ? <Spinner size="small" color={QuinckleColors.danger} />
                 : <Ionicons name="trash-outline" size={18} color={QuinckleColors.danger} />
               }
               <Text style={[styles.actionBtnText, { color: QuinckleColors.danger }]}>Unpair</Text>
@@ -907,7 +907,7 @@ export default function PrinterScreen() {
           <View style={styles.scanCard}>
             <View style={styles.scanHeader}>
               <Text style={styles.sectionLabel}>NEARBY BLUETOOTH DEVICES</Text>
-              {isScanning && <ActivityIndicator size="small" color={QuinckleColors.primary} />}
+              {isScanning && <Spinner size="small" color={QuinckleColors.primary} />}
             </View>
 
             {devices.length === 0 && !isScanning && (
@@ -928,7 +928,7 @@ export default function PrinterScreen() {
                   <Text style={styles.deviceAddress}>{device.address}</Text>
                 </View>
                 {isPairing && selectedDevice?.address === device.address
-                  ? <ActivityIndicator size="small" color={QuinckleColors.primary} />
+                  ? <Spinner size="small" color={QuinckleColors.primary} />
                   : <Ionicons name="chevron-forward" size={16} color={QuinckleColors.textTertiary} />
                 }
               </TouchableOpacity>
@@ -948,7 +948,7 @@ export default function PrinterScreen() {
                 <View style={styles.netDivider} />
                 <View style={styles.scanHeader}>
                   <Text style={styles.sectionLabel}>USB PRINTERS</Text>
-                  {isUsbScanning && <ActivityIndicator size="small" color={QuinckleColors.primary} />}
+                  {isUsbScanning && <Spinner size="small" color={QuinckleColors.primary} />}
                 </View>
 
                 {usbDevices.length === 0 && !isUsbScanning && (
@@ -979,7 +979,7 @@ export default function PrinterScreen() {
                     {isPairing
                       && selectedUsb?.vendorId === device.vendorId
                       && selectedUsb?.productId === device.productId
-                      ? <ActivityIndicator size="small" color={QuinckleColors.primary} />
+                      ? <Spinner size="small" color={QuinckleColors.primary} />
                       : <Ionicons name="chevron-forward" size={16} color={QuinckleColors.textTertiary} />
                     }
                   </TouchableOpacity>
@@ -1029,7 +1029,7 @@ export default function PrinterScreen() {
                   activeOpacity={0.85}
                 >
                   {isPairing
-                    ? <ActivityIndicator size="small" color="#fff" />
+                    ? <Spinner size="small" color="#fff" />
                     : <Ionicons name="print-outline" size={16} color="#fff" />}
                   <Text style={styles.netConnectText}>Connect network printer</Text>
                 </TouchableOpacity>

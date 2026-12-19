@@ -19,14 +19,16 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Animated, AppState, Easing, Modal, Pressable, StyleSheet, Text, Vibration, View,
+  Animated, AppState, Easing, Modal, Pressable, StyleSheet, Text, Vibration, View,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Audio } from 'expo-av';
 import * as Haptics from 'expo-haptics';
 import * as Notifications from 'expo-notifications';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useBottomNavHeight } from './BottomNavbar';
 import { QuinckleColors as C } from '../../constants/Colors';
 import { useAuth } from '../../context/AuthContext';
 import { crewStaffCalls, type StaffCall } from '../../services/api';
@@ -173,6 +175,7 @@ export function StaffCallAlert() {
   const { staffInfo, role } = useAuth();
   const restaurantId = staffInfo?.restaurantId ?? null;
   const insets = useSafeAreaInsets();
+  const navHeight = useBottomNavHeight();
   const { start: startRing, stop: stopRing } = useRinger();
   // Off shift (clocked out at the station): calls stay listed for whoever is
   // on, but this phone neither rings nor shows them.
@@ -325,7 +328,7 @@ export function StaffCallAlert() {
         <View
           key={toast.key}
           pointerEvents="none"
-          style={[styles.toast, { bottom: insets.bottom + 72 }, toast.tone === 'ok' ? styles.toastOk : styles.toastInfo]}>
+          style={[styles.toast, { bottom: navHeight + 8 }, toast.tone === 'ok' ? styles.toastOk : styles.toastInfo]}>
           <Ionicons name={toast.tone === 'ok' ? 'checkmark-circle' : 'information-circle'} size={18}
             color={toast.tone === 'ok' ? C.success : C.textSecondary} />
           <Text style={styles.toastText}>{toast.text}</Text>
@@ -406,7 +409,7 @@ export function StaffCallAlert() {
                 accessibilityRole="button"
                 accessibilityLabel={`On my way to ${tableLabel(active)}`}>
                 {busyId === active.id ? (
-                  <ActivityIndicator color={C.background} />
+                  <Spinner color={C.background} />
                 ) : (
                   <>
                     <Text style={styles.goText}>On my way</Text>

@@ -13,7 +13,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, PanResponder, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Animated, PanResponder, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { QuinckleColors as C, Radius } from '../../constants/Colors';
 
 const TRACK_H = 56;
@@ -101,7 +102,7 @@ export function SwipeConfirm({
         <Animated.View style={[styles.fill, { width: Animated.add(x, THUMB + PAD * 2) }]} />
         {busy ? (
           <View style={[styles.label, { paddingLeft: 0, paddingRight: THUMB + PAD * 2 }]} pointerEvents="none">
-            <ActivityIndicator size="small" color={C.textSecondary} />
+            <Spinner size="small" color={C.textSecondary} />
             <Text style={styles.busyText}>{busyLabel}</Text>
           </View>
         ) : (

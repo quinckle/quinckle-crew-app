@@ -19,7 +19,6 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Animated,
   Linking,
   Modal,
@@ -32,6 +31,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -398,7 +398,7 @@ export function CollectionSheet({ visible, onClose, bill, partner, onConfirm }: 
                           <Text style={styles.bigBtnAmount}>₹{total.toLocaleString('en-IN')}</Text>
                         </View>
                         {submitting && hi === 'cash' ? (
-                          <ActivityIndicator color="#fff" />
+                          <Spinner color="#fff" />
                         ) : hi === 'cash' ? (
                           <Ionicons name="checkmark" size={22} color="rgba(255,255,255,0.9)" />
                         ) : (
@@ -433,7 +433,7 @@ export function CollectionSheet({ visible, onClose, bill, partner, onConfirm }: 
                           <Text style={styles.bigBtnAmount}>₹{total.toLocaleString('en-IN')}</Text>
                         </View>
                         {submitting && hi === 'upi' ? (
-                          <ActivityIndicator color="#fff" />
+                          <Spinner color="#fff" />
                         ) : hi === 'upi' ? (
                           <Ionicons name="checkmark" size={22} color="rgba(255,255,255,0.9)" />
                         ) : (
@@ -555,7 +555,7 @@ export function CollectionSheet({ visible, onClose, bill, partner, onConfirm }: 
                       { transform: [{ scale: confirmScale }] },
                     ]}>
                       {submitting ? (
-                        <ActivityIndicator color="#fff" />
+                        <Spinner color="#fff" />
                       ) : (
                         <>
                           <Ionicons name="checkmark-circle" size={16} color="#fff" />

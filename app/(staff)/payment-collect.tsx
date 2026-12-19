@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Animated,
   Easing,
@@ -15,6 +14,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -872,7 +872,7 @@ export default function PaymentCollectScreen() {
         {!!o.sub && <Text style={s.optionSub} numberOfLines={1}>{o.sub}</Text>}
       </View>
       {o.busy
-        ? <ActivityIndicator size="small" color={QuinckleColors.textTertiary} />
+        ? <Spinner size="small" color={QuinckleColors.textTertiary} />
         : <Ionicons name="chevron-forward" size={17} color={QuinckleColors.textTertiary} />}
     </TouchableOpacity>
   );
@@ -1006,7 +1006,7 @@ export default function PaymentCollectScreen() {
             activeOpacity={0.8}
           >
             {isRejecting
-              ? <ActivityIndicator color={QuinckleColors.textPrimary} size="small" />
+              ? <Spinner color={QuinckleColors.textPrimary} size="small" />
               : <Text style={s.btnGhostLabel}>Cancel Request</Text>}
           </TouchableOpacity>
         )}

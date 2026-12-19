@@ -17,8 +17,9 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
+  ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -239,7 +240,7 @@ export default function RecordWastageScreen() {
                 placeholder={tab === 'MATERIAL' ? 'Search materials' : 'Search dishes'}
                 placeholderTextColor={C.textMuted}
               />
-              {searching && <ActivityIndicator size="small" color={C.textMuted} />}
+              {searching && <Spinner size="small" color={C.textMuted} />}
             </View>
 
             {rows.map((r) => (

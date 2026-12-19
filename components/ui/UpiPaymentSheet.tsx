@@ -12,7 +12,8 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
 import { Ionicons } from '@expo/vector-icons';
 import QRCode from 'react-native-qrcode-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -87,7 +88,7 @@ function UpiForm({ visible, total, restaurantId, onConfirm, onClose }: UpiPaymen
   return (
     <View style={styles.body}>
       {loading ? (
-        <View style={styles.center}><ActivityIndicator color={QuinckleColors.primary} /></View>
+        <View style={styles.center}><LogoLoader label="Getting the QR ready" size={52} /></View>
       ) : !vpa ? (
         <Text style={styles.hint}>No UPI ID on file — add one in restaurant settings.</Text>
       ) : (

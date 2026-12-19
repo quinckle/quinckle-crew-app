@@ -17,8 +17,9 @@ import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
 import { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Animated, Linking, PanResponder, Pressable, StyleSheet, Text, View,
+  Animated, Linking, PanResponder, Pressable, StyleSheet, Text, View,
 } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 
 import { QuinckleColors as C, Radius, Spacing } from '../../constants/Colors';
 import { crewMyClock, type MyClock } from '../../services/api';
@@ -148,7 +149,7 @@ function SwipeBar({ dir, busy, onComplete }: { dir: Dir; busy: boolean; onComple
       />
       {busy ? (
         <View style={[styles.label, { paddingLeft: 0, paddingRight: THUMB + PAD * 2 }]} pointerEvents="none">
-          <ActivityIndicator size="small" color={C.textSecondary} />
+          <Spinner size="small" color={C.textSecondary} />
           <Text style={styles.busyText}>Checking location…</Text>
         </View>
       ) : (

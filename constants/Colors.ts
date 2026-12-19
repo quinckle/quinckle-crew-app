@@ -13,6 +13,7 @@ export const QuinckleColors = {
   background: '#0A0A0B',
   surface: '#141416',
   surfaceElevated: '#1B1B1F',
+  skeleton: '#2A2A30',
   surfaceMuted: 'rgba(255,255,255,0.04)',
   surfaceMutedHover: 'rgba(255,255,255,0.08)',
 

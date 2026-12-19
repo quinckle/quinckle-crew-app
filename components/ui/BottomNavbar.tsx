@@ -1,12 +1,9 @@
-import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Keyboard, LayoutChangeEvent, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { QuinckleColors, Spacing, Typography } from '../../constants/Colors';
-
-// Default staff tabs — kept as the back-compat shape so existing callers
-// don't break. The component now also accepts a generic `tabs` array.
-type StaffTabKey = 'tables' | 'menu' | 'orders' | 'activity';
+import { QuinckleColors, Spacing } from '../../constants/Colors';
 
 export interface BottomNavTab<K extends string = string> {
   key:        K;
@@ -15,48 +12,122 @@ export interface BottomNavTab<K extends string = string> {
   iconActive: keyof typeof Ionicons.glyphMap;
 }
 
-interface BottomNavbarProps<K extends string = StaffTabKey> {
+interface BottomNavbarProps<K extends string> {
   activeTab:    K;
   onTabChange:  (tab: K) => void;
-  /** Optional custom tabs. Defaults to the staff tab set. */
-  tabs?:        BottomNavTab<K>[];
+  tabs:         BottomNavTab<K>[];
 }
 
-const DEFAULT_STAFF_TABS: BottomNavTab<StaffTabKey>[] = [
-  { key: 'orders', label: 'Orders', icon: 'receipt-outline',    iconActive: 'receipt' },
-  { key: 'tables', label: 'Tables', icon: 'grid-outline',       iconActive: 'grid' },
-  { key: 'menu',   label: 'Menu',   icon: 'restaurant-outline', iconActive: 'restaurant' },
-];
+const BAR_H = 64;
+const PAD = 6;
+/** Tablets: the pill stays a thumb-friendly width instead of spanning the screen. */
+const MAX_W = 460;
 
-export function BottomNavbar<K extends string = StaffTabKey>({
-  activeTab,
-  onTabChange,
-  tabs,
-}: BottomNavbarProps<K>) {
+/** Height the bar takes at the bottom of the screen; messages that float above it start here. */
+export function useBottomNavHeight(): number {
   const insets = useSafeAreaInsets();
-  const items = (tabs ?? (DEFAULT_STAFF_TABS as unknown as BottomNavTab<K>[]));
+  return Spacing.sm + BAR_H + Math.max(insets.bottom, Spacing.md);
+}
+
+/**
+ * Floating pill bar, the same one as the Partner app (its FloatingTabBar):
+ * a lighter highlight with an orange dash slides under the active tab.
+ */
+export function BottomNavbar<K extends string>({ activeTab, onTabChange, tabs }: BottomNavbarProps<K>) {
+  const insets = useSafeAreaInsets();
+  const [pillW, setPillW] = useState(0);
+  const [keyboardUp, setKeyboardUp] = useState(false);
+
+  // The tab under the finger. The highlight goes there on touch, before the
+  // new screen is drawn, so a heavy screen can't hold the bar back.
+  const [touched, setTouched] = useState<K | null>(null);
+  const chosen = useRef(false);
+  const letGo = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => { setTouched(null); }, [activeTab]);
+  useEffect(() => () => { if (letGo.current) clearTimeout(letGo.current); }, []);
+
+  const activeIdx = tabs.findIndex((t) => t.key === (touched ?? activeTab));
+  const tabW = tabs.length > 0 ? Math.max(pillW - PAD * 2, 0) / tabs.length : 0;
+
+  const pos = useRef(new Animated.Value(Math.max(activeIdx, 0))).current;
+  const shown = useRef(new Animated.Value(activeIdx >= 0 ? 1 : 0)).current;
+
+  useEffect(() => {
+    if (activeIdx < 0) {
+      Animated.timing(shown, { toValue: 0, duration: 150, useNativeDriver: true }).start();
+      return;
+    }
+    Animated.parallel([
+      // Critically damped: glides and settles, no overshoot.
+      Animated.spring(pos, { toValue: activeIdx, useNativeDriver: true, stiffness: 260, damping: 30, mass: 1, overshootClamping: true }),
+      Animated.timing(shown, { toValue: 1, duration: 150, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+    ]).start();
+  }, [activeIdx, pos, shown]);
+
+  // Android: step aside while typing, so it never rides up on the keyboard.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const a = Keyboard.addListener('keyboardDidShow', () => setKeyboardUp(true));
+    const b = Keyboard.addListener('keyboardDidHide', () => setKeyboardUp(false));
+    return () => { a.remove(); b.remove(); };
+  }, []);
+
+  if (keyboardUp || tabs.length === 0) return null;
 
   return (
-    <View style={[styles.container, { paddingBottom: Math.max(insets.bottom, Spacing.sm) }]}>
-      <View style={styles.row}>
-        {items.map((tab) => {
-          const isActive = activeTab === tab.key;
+    <View style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, Spacing.md) }]}>
+      <View
+        style={styles.pill}
+        accessibilityRole="tablist"
+        onLayout={(e: LayoutChangeEvent) => setPillW(e.nativeEvent.layout.width)}
+      >
+        {tabW > 0 && (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.highlight,
+              { width: tabW, opacity: shown, transform: [{ translateX: Animated.multiply(pos, tabW) }] },
+            ]}
+          >
+            <View style={styles.dash} />
+          </Animated.View>
+        )}
+
+        {tabs.map((tab, i) => {
+          const focused = i === activeIdx;
+          const color = focused ? QuinckleColors.textPrimary : QuinckleColors.textTertiary;
           return (
-            <TouchableOpacity
+            <Pressable
               key={tab.key}
-              style={styles.btn}
-              onPress={() => onTabChange(tab.key)}
-              activeOpacity={0.7}
+              style={styles.tab}
+              onPressIn={() => {
+                if (letGo.current) clearTimeout(letGo.current);
+                chosen.current = false;
+                setTouched(tab.key);
+              }}
+              // Finger slid off without choosing: go back. The short wait lets
+              // onPress through, which can arrive just after this.
+              onPressOut={() => {
+                if (letGo.current) clearTimeout(letGo.current);
+                letGo.current = setTimeout(() => { if (!chosen.current) setTouched(null); }, 80);
+              }}
+              onPress={() => {
+                if (tab.key === activeTab) return;
+                chosen.current = true;
+                Haptics.selectionAsync().catch(() => {});
+                onTabChange(tab.key);
+              }}
+              accessibilityRole="tab"
+              aria-selected={focused}
+              accessibilityLabel={tab.label}
             >
-              <Ionicons
-                name={isActive ? tab.iconActive : tab.icon}
-                size={22}
-                color={isActive ? QuinckleColors.primary : QuinckleColors.textTertiary}
-              />
-              {/* Five tabs on a narrow phone: clip rather than wrap, which
-                  would shove the row taller than the icons. */}
-              <Text numberOfLines={1} style={[styles.label, isActive && styles.labelActive]}>{tab.label}</Text>
-            </TouchableOpacity>
+              {({ pressed }) => (
+                <View style={[styles.tabInner, pressed && styles.pressed]}>
+                  <Ionicons name={focused ? tab.iconActive : tab.icon} size={23} color={color} />
+                  <Text style={[styles.label, { color }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{tab.label}</Text>
+                </View>
+              )}
+            </Pressable>
           );
         })}
       </View>
@@ -65,35 +136,53 @@ export function BottomNavbar<K extends string = StaffTabKey>({
 }
 
 const styles = StyleSheet.create({
-  container: {
+  wrap: {
     position: 'absolute',
     bottom: 0,
     left: 0,
     right: 0,
     backgroundColor: QuinckleColors.background,
-    borderTopWidth: 1,
-    borderTopColor: QuinckleColors.border,
+    paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.sm,
   },
-  row: {
+  pill: {
+    width: '100%',
+    maxWidth: MAX_W,
+    alignSelf: 'center',
+    height: BAR_H,
+    borderRadius: BAR_H / 2,
+    backgroundColor: QuinckleColors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: QuinckleColors.borderStrong,
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    paddingHorizontal: Spacing.lg,
+    paddingHorizontal: PAD,
+    overflow: 'hidden',
   },
-  btn: {
+  highlight: {
+    position: 'absolute',
+    left: PAD,
+    top: PAD,
+    bottom: PAD,
+    borderRadius: (BAR_H - PAD * 2) / 2,
+    backgroundColor: QuinckleColors.surfaceElevated,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    paddingBottom: 4,
+  },
+  dash: {
+    width: 16,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: QuinckleColors.primary,
+  },
+  tab: { flex: 1 },
+  tabInner: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-    paddingVertical: Spacing.sm,
+    gap: 2,
+    paddingBottom: 4,
   },
-  label: {
-    ...Typography.micro,
-    color: QuinckleColors.textTertiary,
-  },
-  labelActive: {
-    color: QuinckleColors.primary,
-    fontWeight: '600',
-  },
+  pressed: { transform: [{ scale: 0.92 }] },
+  label: { fontSize: 10, fontWeight: '600', letterSpacing: 0.1 },
 });

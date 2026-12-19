@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useNavigation, useRouter, useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, FlatList, Image, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, ActivityIndicator } from 'react-native';
+import { Animated, FlatList, Image, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import QRCode from 'react-native-qrcode-svg';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -1847,7 +1848,7 @@ export default function TableDetail() {
                 style={[styles.editBarSave, (savingEdits || editCount === 0) && styles.editBarSaveOff]}
               >
                 {savingEdits
-                  ? <ActivityIndicator size="small" color="#fff" />
+                  ? <Spinner size="small" color="#fff" />
                   : <Text style={styles.editBarSaveText}>{editCount > 0 ? `Save (${editCount})` : 'Save'}</Text>}
               </TouchableOpacity>
             </View>
@@ -2581,7 +2582,7 @@ export default function TableDetail() {
                 </TouchableOpacity>
 
                 <TouchableOpacity style={[styles.freeOptBtn, styles.freeOptDanger]} onPress={handleFreeWithoutCollecting} activeOpacity={0.85} disabled={freeing}>
-                  {freeing ? <ActivityIndicator color="#fca5a5" size="small" /> : (
+                  {freeing ? <Spinner color="#fca5a5" size="small" /> : (
                     <>
                       <Ionicons name="exit-outline" size={18} color="#fca5a5" />
                       <Text style={styles.freeOptDangerText}>Free without collecting</Text>
@@ -2618,7 +2619,7 @@ export default function TableDetail() {
                     disabled={!isReasonComplete(waiveCode, waiveReason) || freeing}
                     activeOpacity={0.85}
                   >
-                    {freeing ? <ActivityIndicator color="#fff" size="small" /> : <Text style={styles.swapConfirmText}>Waive &amp; free</Text>}
+                    {freeing ? <Spinner color="#fff" size="small" /> : <Text style={styles.swapConfirmText}>Waive &amp; free</Text>}
                   </TouchableOpacity>
                 </View>
               </>

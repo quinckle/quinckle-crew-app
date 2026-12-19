@@ -10,7 +10,8 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet } from './BottomSheet';
 import { ReasonChips } from './ReasonSheet';
@@ -144,7 +145,7 @@ export function RefundSheet({ visible, refundable, orderLabel, busy = false, onC
             activeOpacity={0.85}
             disabled={!canSubmit}
           >
-            {busy ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.confirmText}>Record refund</Text>}
+            {busy ? <Spinner size="small" color="#fff" /> : <Text style={styles.confirmText}>Record refund</Text>}
           </TouchableOpacity>
         </View>
       </View>

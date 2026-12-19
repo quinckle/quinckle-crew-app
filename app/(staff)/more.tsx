@@ -1,5 +1,5 @@
 /**
- * Menu screen — what the burger icon opens (STAFF_CAPABILITIES_HR_PLAN §5).
+ * More — what the burger icon opens (STAFF_CAPABILITIES_HR_PLAN §5).
  *
  * Replaces the SideDrawer modal AND the module rows that used to live on the
  * profile screen. Profile is identity; this is navigation. Keeping modules in
@@ -24,10 +24,14 @@ import { CAP, ROLE_COLOR_FALLBACK, type Capability } from '../../constants/capab
 import { QuinckleColors, Spacing, Radius } from '../../constants/Colors';
 import { VoiceAlertsCard } from '../../components/ui/VoiceAlertsCard';
 import { GoOfflineSheet } from '../../components/offline/GoOfflineSheet';
+import { AttendanceSheet } from '../../components/ui/AttendanceSheet';
+import { GoogleReviewCard } from '../../components/ui/GoogleReviewCard';
+import { useMyClock } from '../../stores/myClock';
+import { useFloorActions } from '../../services/floorActions';
 
 type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
-type Row = { label: string; sub: string; icon: IoniconName; route: string; cap?: Capability };
+type Row = { label: string; sub: string; icon: IoniconName; route?: string; cap?: Capability; onPress?: () => void; badge?: number };
 type Group = { title: string; rows: Row[] };
 
 // Delivery is deliberately NOT here: it is a bottom-nav tab on the dashboard
@@ -44,6 +48,8 @@ const GROUPS: Group[] = [
   {
     title: 'Service',
     rows: [
+      // First: staff come here mid-rush to mark a dish sold out.
+      { label: 'Menu', sub: 'Sold out, prices & dishes', icon: 'restaurant-outline', route: '/(staff)/menu', cap: CAP.MENU_EDIT },
       { label: 'Order ledger', sub: 'Sessions & order history', icon: 'receipt-outline', route: '/(staff)/order-ledger', cap: CAP.ORDERS_LEDGER },
       { label: 'Outstanding', sub: 'Uncollected money', icon: 'alert-circle-outline', route: '/(staff)/outstanding', cap: CAP.OUTSTANDING },
     ],
@@ -58,12 +64,8 @@ const GROUPS: Group[] = [
     ],
   },
   {
-    title: 'Menu & catalog',
+    title: 'Catalog',
     rows: [
-      // No "Menu & combos" row: app/(staff)/menu.tsx is an early placeholder
-      // with a hard-coded sample menu, not the venue's real one. Crew menu
-      // editing (price, image, new item) isn't built yet — the partner app
-      // and dashboard do that. Combos stay reachable from the home screen.
       { label: 'Highlighted', sub: 'Featured on the diner menu', icon: 'sparkles-outline', route: '/(staff)/featured', cap: CAP.MENU_EDIT },
       { label: 'Stock', sub: 'Restock, count & wastage', icon: 'cube-outline', route: '/(staff)/stock', cap: CAP.STOCK },
     ],
@@ -93,8 +95,29 @@ export default function MoreScreen() {
   const { staffInfo, can, logout, switchRole, role, device, lock } = useAuth();
   const sharedDevice = !!device && device.kind !== 'PERSONAL';
 
+  // Moved here from the floor header: clock in/out, cash requests, review card.
+  const myClock = useMyClock();
+  const { review, pendingCash } = useFloorActions();
+  const [attendanceOpen, setAttendanceOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const extra: Record<string, Row[]> = {
+    You: myClock.enabled ? [{
+      label: myClock.clockedInSince ? 'Clock out' : 'Clock in',
+      sub: myClock.clockedInSince ? 'You are clocked in' : 'Inside the restaurant only',
+      icon: 'finger-print-outline', onPress: () => setAttendanceOpen(true),
+    }] : [],
+    Service: [
+      { label: 'Cash collection', sub: pendingCash > 0 ? `${pendingCash} waiting to be collected` : 'Requests & today\'s history', icon: 'cash-outline', route: '/(staff)/cash-collection', badge: pendingCash },
+      ...(review ? [{ label: 'Ask for a Google review', sub: 'Show the guest your review QR', icon: 'star-outline' as IoniconName, onPress: () => setReviewOpen(true) }] : []),
+    ],
+  };
   const groups = GROUPS
-    .map(g => ({ ...g, rows: g.rows.filter(r => !r.cap || can(r.cap)) }))
+    .map(g => {
+      const rows = g.rows.filter(r => !r.cap || can(r.cap));
+      const add = extra[g.title] ?? [];
+      // You: clock first. Service: right after Menu, which stays first.
+      return { ...g, rows: g.title === 'You' ? [...add, ...rows] : [...rows.slice(0, 1), ...add, ...rows.slice(1)] };
+    })
     .filter(g => g.rows.length > 0);
 
   const showSwitch = can(CAP.KITCHEN) && can(CAP.TABLES);
@@ -111,7 +134,7 @@ export default function MoreScreen() {
         <TouchableOpacity onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <Ionicons name="arrow-back" size={22} color={QuinckleColors.textPrimary} />
         </TouchableOpacity>
-        <Text style={styles.topBarTitle}>Menu</Text>
+        <Text style={styles.topBarTitle}>More</Text>
         <View style={{ width: 22 }} />
       </View>
 
@@ -203,7 +226,7 @@ export default function MoreScreen() {
               {group.rows.map((row, i) => (
                 <React.Fragment key={row.label}>
                   {i > 0 && <View style={styles.divider} />}
-                  <TouchableOpacity style={styles.row} onPress={() => router.push(row.route as any)} activeOpacity={0.6}>
+                  <TouchableOpacity style={styles.row} onPress={() => (row.onPress ? row.onPress() : router.push(row.route as any))} activeOpacity={0.6}>
                     <View style={styles.rowIcon}>
                       <Ionicons name={row.icon} size={18} color="white" />
                     </View>
@@ -211,6 +234,9 @@ export default function MoreScreen() {
                       <Text style={styles.rowLabel}>{row.label}</Text>
                       <Text style={styles.rowSub}>{row.sub}</Text>
                     </View>
+                    {!!row.badge && (
+                      <View style={styles.badge}><Text style={styles.badgeText}>{row.badge > 9 ? '9+' : row.badge}</Text></View>
+                    )}
                     <Ionicons name="chevron-forward" size={17} color={QuinckleColors.textTertiary} />
                   </TouchableOpacity>
                 </React.Fragment>
@@ -261,6 +287,12 @@ export default function MoreScreen() {
       </ScrollView>
 
       <GoOfflineSheet visible={offlineOpen} onClose={() => setOfflineOpen(false)} restaurantId={staffInfo?.restaurantId} />
+      {myClock.enabled && (
+        <AttendanceSheet visible={attendanceOpen} onClose={() => setAttendanceOpen(false)} clock={myClock} restaurantName={staffInfo?.restaurantName} />
+      )}
+      {review && (
+        <GoogleReviewCard visible={reviewOpen} onClose={() => setReviewOpen(false)} url={review.url} venueName={review.name} logoUrl={review.logoUrl} />
+      )}
     </View>
   );
 }
@@ -312,6 +344,8 @@ const styles = StyleSheet.create({
   },
   groupCard: { borderRadius: Radius.lg, borderWidth: 1, borderColor: QuinckleColors.border, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, padding: Spacing.md },
+  badge: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 6, backgroundColor: QuinckleColors.danger, alignItems: 'center', justifyContent: 'center' },
+  badgeText: { color: '#fff', fontSize: 11, fontWeight: '700' },
   rowIcon: {
     width: 38, height: 38, borderRadius: 12,
     backgroundColor: 'rgba(255,255,255,0.04)', borderWidth: 1, borderColor: QuinckleColors.border,

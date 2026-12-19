@@ -1,5 +1,6 @@
 import React from 'react';
-import { ActivityIndicator, Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import { QuinckleColors, Radius, Spacing } from '../../constants/Colors';
 
@@ -58,7 +59,7 @@ export default function ProfileHeader({
           activeOpacity={0.7}
         >
           {isUploadingPhoto ? (
-            <ActivityIndicator size="small" color="#fff" />
+            <Spinner size="small" color="#fff" />
           ) : (
             <Ionicons name="camera" size={14} color="#fff" />
           )}

@@ -8,7 +8,7 @@
  */
 
 import { StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useBottomNavHeight } from './BottomNavbar';
 
 import { QuinckleColors as C } from '../../constants/Colors';
 import { useOffShift } from '../../stores/offShift';
@@ -17,7 +17,7 @@ import { useAnySheetOpen } from '../../stores/openSheets';
 export function OffShiftPill() {
   const { alertsMuted } = useOffShift();
   const sheetOpen = useAnySheetOpen();
-  const insets = useSafeAreaInsets();
+  const navHeight = useBottomNavHeight();
   // Drawn by the layout above every screen, so it would float over a
   // BottomSheet. Step aside while one is open; the Attendance sheet says
   // "Off shift" itself.
@@ -25,7 +25,7 @@ export function OffShiftPill() {
   return (
     <View
       pointerEvents="none"
-      style={[styles.wrap, { bottom: insets.bottom + 76 }]}
+      style={[styles.wrap, { bottom: navHeight + 12 }]}
       accessibilityRole="text"
       accessibilityLabel="Off shift. Alerts are paused until you clock in.">
       <View style={styles.pill}>

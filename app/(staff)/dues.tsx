@@ -10,7 +10,6 @@
 
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Linking,
@@ -25,6 +24,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
+import { Spinner } from '@/components/ui/Spinner';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -194,7 +195,7 @@ export default function DuesScreen() {
       >
         {view === 'WRITTEN_OFF' ? (
           loading && !refreshing ? (
-            <ActivityIndicator style={{ marginTop: 48 }} color={QuinckleColors.textTertiary} />
+            <LogoLoader label="Loading dues" style={{ marginTop: 48 }} />
           ) : writtenOff.length === 0 ? (
             <View style={s.empty}>
               <Ionicons name="ban-outline" size={36} color={QuinckleColors.textTertiary} />
@@ -221,7 +222,7 @@ export default function DuesScreen() {
             ))
           )
         ) : loading && !refreshing ? (
-          <ActivityIndicator style={{ marginTop: 48 }} color={QuinckleColors.textTertiary} />
+          <LogoLoader label="Loading dues" style={{ marginTop: 48 }} />
         ) : parties.length === 0 ? (
           <View style={s.empty}>
             <Ionicons name="book-outline" size={36} color={QuinckleColors.textTertiary} />
@@ -257,7 +258,7 @@ export default function DuesScreen() {
                 {expanded && (
                   <View style={s.cardBody}>
                     {loadingDues === party.phone ? (
-                      <ActivityIndicator style={{ paddingVertical: 16 }} color={QuinckleColors.textTertiary} size="small" />
+                      <Spinner style={{ paddingVertical: 16 }} color={QuinckleColors.textTertiary} size="small" />
                     ) : (
                       dues.map(due => (
                         <View key={due.id} style={s.dueRow}>
@@ -333,7 +334,7 @@ export default function DuesScreen() {
                 activeOpacity={0.8}
               >
                 {settling
-                  ? <ActivityIndicator color="#fff" size="small" />
+                  ? <Spinner color="#fff" size="small" />
                   : <Text style={s.confirmBtnText}>Collect {fmt(Math.min(settleNum, settleDue?.balance ?? settleNum))}</Text>}
               </TouchableOpacity>
               <View style={{ height: insets.bottom + Spacing.lg }} />

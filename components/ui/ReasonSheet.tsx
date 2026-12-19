@@ -22,7 +22,8 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet } from './BottomSheet';
 import {
@@ -191,7 +192,7 @@ export function ReasonPicker({
           disabled={!canConfirm}
         >
           {busy ? (
-            <ActivityIndicator size="small" color="#fff" />
+            <Spinner size="small" color="#fff" />
           ) : (
             <Text style={styles.confirmText}>{confirmLabel}</Text>
           )}

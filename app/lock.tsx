@@ -6,7 +6,8 @@
  * until the next person signs in; their sign-in replaces it on the server.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, AppState, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { AppState, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { LogoLoader } from '@/components/ui/LogoLoader';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { QuinckleColors, Spacing } from '../constants/Colors';
@@ -161,7 +162,7 @@ export default function LockScreen() {
 
         <Text style={st.heading}>Who’s working?</Text>
 
-        {staff === null && !loadError && <ActivityIndicator color={QuinckleColors.textSecondary} style={{ marginTop: Spacing.xl }} />}
+        {staff === null && !loadError && <LogoLoader label="Loading staff" size={52} style={{ marginTop: Spacing.xl }} />}
         {!!loadError && <View style={st.noticeWrap}><Notice text={loadError} tone="error" /></View>}
 
         {staff && (

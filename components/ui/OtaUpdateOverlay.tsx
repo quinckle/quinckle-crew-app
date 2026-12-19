@@ -11,7 +11,8 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Image, StyleSheet, Text, View } from 'react-native';
+import { Animated, Image, StyleSheet, Text, View } from 'react-native';
+import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import * as Updates from 'expo-updates';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -60,7 +61,7 @@ export function OtaUpdateOverlay() {
 /** Real progress when the native side reports it; a spinner until then. */
 function ProgressBar({ progress }: { progress?: number }) {
   const known = typeof progress === 'number' && progress > 0;
-  if (!known) return <ActivityIndicator size="large" color={QuinckleColors.primary} style={styles.spinner} />;
+  if (!known) return <Spinner size="large" color={QuinckleColors.primary} style={styles.spinner} />;
   return (
     <View style={styles.track}>
       <View style={[styles.fill, { width: `${Math.round(Math.min(1, progress!) * 100)}%` }]} />
