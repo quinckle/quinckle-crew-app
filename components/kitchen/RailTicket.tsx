@@ -11,12 +11,37 @@ import { QuinckleColors as C, Radius, Spacing } from '../../constants/Colors';
 import { locationLabel } from '../../constants/channel';
 import type { KitchenTicket, KitchenTicketItem } from '../../services/api';
 
-const WARN_S = 5 * 60;
-const LATE_S = 8 * 60;
-
 export const isReady = (t: KitchenTicket) => t.items.length > 0 && t.items.every((i) => i.item_status === 'done');
 
-function Timer({ since }: { since: string }) {
+/** Partner-set minutes after placing: yellow from warnMinutes, red from lateMinutes. */
+export type LateTimes = { warnMinutes: number; lateMinutes: number };
+type Level = 'fresh' | 'warn' | 'late';
+
+const levelAt = (ageS: number, t: LateTimes): Level =>
+  ageS >= t.lateMinutes * 60 ? 'late' : ageS >= t.warnMinutes * 60 ? 'warn' : 'fresh';
+
+const LEVEL_COLOR: Record<Level, string> = { fresh: C.textSecondary, warn: C.warning, late: C.danger };
+
+/** The ticket's level, re-rendering only when it crosses a line, not every second. */
+function useLevel(since: string, times: LateTimes, off: boolean): Level {
+  const placed = new Date(since).getTime();
+  const [level, setLevel] = useState<Level>(() => levelAt((Date.now() - placed) / 1000, times));
+  useEffect(() => {
+    if (off) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = () => {
+      const age = (Date.now() - placed) / 1000;
+      setLevel(levelAt(age, times));
+      const next = [times.warnMinutes * 60, times.lateMinutes * 60].find((s) => s > age);
+      if (next !== undefined) timer = setTimeout(check, (next - age) * 1000 + 50);
+    };
+    check();
+    return () => clearTimeout(timer);
+  }, [placed, times, off]);
+  return off ? 'fresh' : level;
+}
+
+function Timer({ since, color }: { since: string; color: string }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -26,7 +51,6 @@ function Timer({ since }: { since: string }) {
   const text = s < 3600
     ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
     : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
-  const color = s >= LATE_S ? C.danger : s >= WARN_S ? C.warning : C.textSecondary;
   return (
     <View style={st.timer}>
       <View style={[st.timerDot, { backgroundColor: color }]} />
@@ -76,8 +100,9 @@ function Item({ item, onToggle }: { item: KitchenTicketItem; onToggle?: () => vo
   );
 }
 
-export function RailTicket({ ticket, number, tickable, finished, maxHeight, onToggleItem, onMarkAll }: {
+export function RailTicket({ ticket, number, tickable, finished, maxHeight, lateTimes, onToggleItem, onMarkAll }: {
   ticket: KitchenTicket;
+  lateTimes: LateTimes;
   number: number;
   /** Dual channel and still open: items can be ticked. */
   tickable: boolean;
@@ -89,6 +114,7 @@ export function RailTicket({ ticket, number, tickable, finished, maxHeight, onTo
   onMarkAll: () => void;
 }) {
   const ready = tickable && isReady(ticket);
+  const level = useLevel(ticket.placed_at, lateTimes, !!finished);
   const doneCount = ticket.items.filter((i) => i.item_status === 'done').length;
   const items = ticket.items.map((i) => (
     <Item
@@ -98,7 +124,15 @@ export function RailTicket({ ticket, number, tickable, finished, maxHeight, onTo
     />
   ));
   return (
-    <View style={[st.ticket, ready && st.ticketReady, maxHeight ? { maxHeight } : null]}>
+    <View style={[
+      st.ticket,
+      level === 'warn' && st.ticketWarn,
+      level === 'late' && st.ticketLate,
+      ready && st.ticketReady,
+      maxHeight ? { maxHeight } : null,
+    ]}>
+      {/* Seen from across the kitchen: a red strip along the top of a late order. */}
+      {level === 'late' && !ready && <View style={st.lateStrip} />}
       <View style={st.head}>
         <View style={st.headText}>
           <Text style={st.table} numberOfLines={1} adjustsFontSizeToFit>
@@ -108,7 +142,7 @@ export function RailTicket({ ticket, number, tickable, finished, maxHeight, onTo
             {finished ? '' : `Order #${number} · `}{ticket.items.length} {ticket.items.length === 1 ? 'item' : 'items'}
           </Text>
         </View>
-        {finished ? <Text style={st.served}>Served</Text> : <Timer since={ticket.placed_at} />}
+        {finished ? <Text style={st.served}>Served</Text> : <Timer since={ticket.placed_at} color={LEVEL_COLOR[level]} />}
       </View>
 
       {tickable ? (
@@ -141,8 +175,11 @@ export function RailTicket({ ticket, number, tickable, finished, maxHeight, onTo
 const st = StyleSheet.create({
   ticket: {
     backgroundColor: C.surface, borderWidth: 1, borderColor: C.border, borderRadius: 18,
-    paddingHorizontal: 18, paddingTop: 18, paddingBottom: Spacing.lg,
+    paddingHorizontal: 18, paddingTop: 18, paddingBottom: Spacing.lg, overflow: 'hidden',
   },
+  ticketWarn: { borderColor: C.warning },
+  ticketLate: { borderColor: C.danger },
+  lateStrip: { position: 'absolute', top: 0, left: 0, right: 0, height: 4, backgroundColor: C.danger },
   ticketReady: { borderColor: C.successBorder },
   head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: Spacing.md },
   headText: { flex: 1 },

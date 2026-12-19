@@ -27,6 +27,8 @@ export function useKitchenQueue() {
   const [tickets, setTickets] = useState<KitchenTicket[] | null>(null);
   const [completed, setCompleted] = useState<KitchenTicket[] | null>(null);
   const [dualChannel, setDualChannel] = useState(false);
+  // Partner-set: a ticket turns yellow, then red, this many minutes after it was placed.
+  const [lateTimes, setLateTimes] = useState({ warnMinutes: 10, lateMinutes: 15 });
   const [live, setLive] = useState(true);
   const known = useRef<Set<string> | null>(null);
   const openedAt = useRef(0);
@@ -58,6 +60,11 @@ export function useKitchenQueue() {
       const r = await withPass(() => kitchen.getOrders());
       const rows = r.tickets ?? [];
       setDualChannel(r.diner_status_mode === 'DUAL_CHANNEL');
+      setLateTimes((prev) => {
+        const warnMinutes = r.warn_minutes ?? 10;
+        const lateMinutes = r.late_minutes ?? 15;
+        return prev.warnMinutes === warnMinutes && prev.lateMinutes === lateMinutes ? prev : { warnMinutes, lateMinutes };
+      });
       const before = known.current;
       const fresh = before ? rows.filter((t) => !before.has(t.order_id)) : [];
       known.current = new Set(rows.map((t) => t.order_id));
@@ -175,7 +182,7 @@ export function useKitchenQueue() {
 
   return {
     venueName: venue?.name ?? '', deviceName: device?.name ?? 'Kitchen',
-    tickets: shown, completed, dualChannel, live: live && tickets !== null,
+    tickets: shown, completed, dualChannel, lateTimes, live: live && tickets !== null,
     failed, retry: () => { if (opened) void load(); else setAttempt((n) => n + 1); },
     toggleItem, markAllReady, loadCompleted,
   };

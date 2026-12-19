@@ -72,6 +72,7 @@ export default function KitchenScreen() {
       ticket={item}
       number={active.indexOf(item) + 1}
       tickable={tickable}
+      lateTimes={q.lateTimes}
       finished={shownTab === 'completed'}
       onToggleItem={(itemId, next) => q.toggleItem(item.order_id, itemId, next)}
       onMarkAll={() => q.markAllReady(item)}

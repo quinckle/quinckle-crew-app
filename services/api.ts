@@ -277,7 +277,7 @@ export interface KitchenTicket { order_id: string; table_number: number; status:
 export interface KitchenCompletedPage { tickets: KitchenTicket[]; page: number; limit: number; hasMore: boolean; }
 
 export const kitchen = {
-  getOrders: () => request<{ tickets: KitchenTicket[]; diner_status_mode?: 'SIMPLE' | 'DUAL_CHANNEL' }>('GET', '/api/kitchen/orders', undefined, true),
+  getOrders: () => request<{ tickets: KitchenTicket[]; diner_status_mode?: 'SIMPLE' | 'DUAL_CHANNEL'; warn_minutes?: number; late_minutes?: number }>('GET', '/api/kitchen/orders', undefined, true),
   // Recent completed tickets (READY/SERVED) — powers the cook "Completed" tab.
   getCompleted: (page = 1, limit = 30) =>
     request<KitchenCompletedPage>('GET', `/api/kitchen/orders/completed?page=${page}&limit=${limit}`, undefined, true),
