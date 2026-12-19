@@ -4,15 +4,15 @@ import {
   Text,
   View,
   ScrollView,
-  TouchableOpacity,
 } from 'react-native';
 import { Spinner } from '@/components/ui/Spinner';
 import { LogoLoader } from '@/components/ui/LogoLoader';
+import { PressScale } from '@/components/ui/PressScale';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { crewSessions, crewOrders, restaurantApi, type LedgerSession, type LedgerOrder } from '../../services/api';
-import { QuinckleColors, Radius, Spacing } from '../../constants/Colors';
+import { QuinckleColors, Radius, Spacing, Typography } from '../../constants/Colors';
 import { getStatus as getPrinterStatus } from '../../services/printer';
 import { printBillFromHere, type InvoicePrinterChoice } from '../../services/billPrint';
 import { useInvoicePrinterPicker } from '../../hooks/useInvoicePrinterPicker';
@@ -23,7 +23,12 @@ import { RefundSheet } from '../../components/ui/RefundSheet';
 import { useManagerApproval } from '../../components/ui/ManagerPinSheet';
 import { PrintProgressOverlay, type PrintJob } from '../../components/ui/PrintProgressOverlay';
 import { SendEbillSheet } from '../../components/ui/SendEbillSheet';
-import { orderLabel } from '@/services/orderRef';
+import { orderLabel, shortOrderRef } from '@/services/orderRef';
+
+// The bill screen in Partner's look (DESIGN_THEME §4.1 cards, session-detail):
+// header with the table and its status, the bill total with one row per
+// payment method, the rounds of items, the bill, the details, and the two
+// actions staff use (print, WhatsApp) pinned at the bottom.
 
 // ── Formatters ────────────────────────────────────────────────────────────────
 function fmtMoney(n: number): string {
@@ -33,129 +38,127 @@ function fmtTime(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+  return d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
 }
-function fmtDateTime(iso?: string | null): string {
+function fmtDate(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '';
-  return d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true });
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function fmtDuration(mins: number) {
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m ? `${h} hr ${m} min` : `${h} hr`;
 }
 
-const METHOD_LABEL: Record<string, string> = {
-  CASH: 'Cash', UPI_DIRECT: 'UPI Direct', PAYMENT_GATEWAY: 'Gateway',
-};
-const STATUS_META: Record<string, { label: string; color: string }> = {
-  PAID:         { label: 'Paid',         color: QuinckleColors.success },
-  OPEN:         { label: 'Open',         color: QuinckleColors.warning },
-  CASH_PENDING: { label: 'Payment Pending', color: QuinckleColors.warning },
-  CANCELLED:    { label: 'Cancelled',    color: QuinckleColors.danger },
-  CLOSED:       { label: 'Closed',       color: QuinckleColors.textTertiary },
-  // Without these the chip would print the raw enum name at the crew.
-  REFUNDED:           { label: 'Refunded',      color: QuinckleColors.info ?? QuinckleColors.textSecondary },
-  PARTIALLY_REFUNDED: { label: 'Part refunded', color: QuinckleColors.info ?? QuinckleColors.textSecondary },
-  COMPED:             { label: 'Written off',   color: QuinckleColors.warning },
-  EXEMPT:             { label: 'Exempted',      color: QuinckleColors.warning },
-};
+// ── Payment colours: the same hues as the ledger and Partner ─────────────────
+const HUE = { upi: '#F35D3B', cash: '#14B8A6', gateway: '#3B82F6', card: '#8B5CF6' } as const;
+function tint(hex: string, a: number) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
 
-function statusMeta(s: LedgerSession) {
+type StatusLook = { label: string; color: string; bg: string };
+const STATUS_LOOK: Record<string, StatusLook> = {
+  PAID:         { label: 'Paid',            color: QuinckleColors.success, bg: QuinckleColors.successSoft },
+  OPEN:         { label: 'Open',            color: QuinckleColors.textSecondary, bg: QuinckleColors.surfaceElevated },
+  CASH_PENDING: { label: 'Payment pending', color: QuinckleColors.warning, bg: QuinckleColors.warningSoft },
+  CANCELLED:    { label: 'Cancelled',       color: QuinckleColors.danger,  bg: QuinckleColors.dangerSoft },
+  CLOSED:       { label: 'Closed',          color: QuinckleColors.textTertiary, bg: QuinckleColors.surfaceElevated },
+  // Without these the pill would print the raw enum name at the crew.
+  REFUNDED:           { label: 'Refunded',      color: QuinckleColors.info, bg: QuinckleColors.infoSoft },
+  PARTIALLY_REFUNDED: { label: 'Part refunded', color: QuinckleColors.info, bg: QuinckleColors.infoSoft },
+  COMPED:             { label: 'Written off',   color: QuinckleColors.warning, bg: QuinckleColors.warningSoft },
+  EXEMPT:             { label: 'Exempted',      color: QuinckleColors.warning, bg: QuinckleColors.warningSoft },
+};
+function statusLook(s: LedgerSession): StatusLook {
   const v = (s.statusView ?? s.status ?? 'CLOSED') as string;
-  return STATUS_META[v] ?? { label: v, color: QuinckleColors.textTertiary };
+  return STATUS_LOOK[v] ?? { label: v, color: QuinckleColors.textTertiary, bg: QuinckleColors.surfaceElevated };
 }
 
-function prettyPaymentStatus(raw?: string): string {
-  if (!raw) return '';
-  return raw.replace(/^PAID_/, '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+type PayLine = { key: string; label: string; hue: string; icon: React.ComponentProps<typeof Ionicons>['name']; amount: number; by: string[] };
+
+/** One line per method the bill was paid with, largest first. */
+function payLines(s: LedgerSession): PayLine[] {
+  const by = s.markedPaidBy ?? {};
+  const lines: PayLine[] = [
+    { key: 'upi', label: 'UPI', hue: HUE.upi, icon: 'qr-code-outline', amount: s.upiDirectAmount ?? 0, by: by.UPI_DIRECT ?? [] },
+    { key: 'cash', label: 'Cash', hue: HUE.cash, icon: 'cash-outline', amount: s.cashAmount ?? 0, by: by.CASH ?? [] },
+    { key: 'card', label: 'Card', hue: HUE.card, icon: 'card-outline', amount: s.cardAmount ?? 0, by: by.CARD ?? [] },
+    { key: 'gateway', label: 'Paid online', hue: HUE.gateway, icon: 'globe-outline', amount: s.pgGatewayAmount ?? 0, by: [] },
+    ...(s.otherMethods ?? []).map((o) => ({
+      key: `other:${o.id}`, label: o.name, hue: /^#[0-9a-f]{6}$/i.test(o.hex) ? o.hex : QuinckleColors.textSecondary,
+      icon: 'wallet-outline' as const, amount: o.amount, by: by[`OTHER:${o.id}`] ?? [],
+    })),
+  ];
+  return lines.filter((l) => l.amount > 0).sort((a, b) => b.amount - a.amount);
 }
 
-// ── Total row ─────────────────────────────────────────────────────────────────
-function TotalRow({ label, value, strong, accent }: { label: string; value: string; strong?: boolean; accent?: boolean }) {
+// ── Pieces ────────────────────────────────────────────────────────────────────
+function InfoRow({ label, value, valueColor, strong }: { label: string; value: string; valueColor?: string; strong?: boolean }) {
   return (
-    <View style={styles.totalRow}>
-      <Text style={[styles.totalLabel, strong && styles.totalLabelStrong]}>{label}</Text>
-      <Text style={[styles.totalValue, strong && styles.totalValueStrong, accent && { color: QuinckleColors.primary }]}>{value}</Text>
+    <View style={styles.infoRow}>
+      <Text style={[styles.infoLabel, strong && styles.infoLabelStrong, valueColor && { color: valueColor }]}>{label}</Text>
+      <Text style={[styles.infoValue, strong && styles.infoValueStrong, valueColor && { color: valueColor }]} numberOfLines={1}>{value}</Text>
     </View>
   );
 }
 
-// ── Order card ────────────────────────────────────────────────────────────────
-function OrderCard({ order, onRefund }: { order: LedgerOrder; onRefund?: (o: LedgerOrder) => void }) {
-  const methods = order.paymentSummary?.methods ?? [];
+function VegMark({ veg }: { veg: boolean }) {
+  const c = veg ? QuinckleColors.success : QuinckleColors.danger;
+  return (
+    <View style={[styles.vegBox, { borderColor: c }]}>
+      <View style={[styles.vegDot, { backgroundColor: c }]} />
+    </View>
+  );
+}
+
+/** One round of ordering: its ref and time, its dishes, and a refund link
+ *  when settled money could come back. */
+function Round({ order, first, onRefund }: { order: LedgerOrder; first: boolean; onRefund?: (o: LedgerOrder) => void }) {
   // Only settled money can come back. Gateway refunds need webhook
   // reconciliation that does not exist yet, so they are not offered here.
   const refundable =
     !!onRefund &&
     ['PAID_CASH', 'PAID_UPI_DIRECT', 'PAID_MIXED'].includes(String(order.paymentStatus ?? ''));
   return (
-    <View style={styles.orderCard}>
-      <View style={styles.orderHeader}>
-        <Text style={styles.orderRef}>#{order.shortId}</Text>
-        <Text style={styles.orderTime}>{fmtTime(order.createdAt)}</Text>
+    <View>
+      {!first && <View style={styles.sepFull} />}
+      <View style={styles.roundHead}>
+        <Text style={styles.roundRef}>#{order.shortId}</Text>
+        <Text style={styles.roundTime}>{fmtTime(order.createdAt)}</Text>
       </View>
-
       {(order.items ?? []).map((it) => (
         <View key={it.id} style={styles.itemRow}>
-          <View style={styles.itemLeft}>
-            {it.isVeg != null && (
-              <View style={[styles.vegDot, { borderColor: it.isVeg ? QuinckleColors.success : QuinckleColors.danger }]}>
-                <View style={[styles.vegInner, { backgroundColor: it.isVeg ? QuinckleColors.success : QuinckleColors.danger }]} />
-              </View>
-            )}
-            <Text style={styles.itemQty}>{it.qty}×</Text>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.itemName} numberOfLines={2}>{it.name}</Text>
-              {!!it.modifiersSummary && <Text style={styles.itemNote} numberOfLines={2}>{it.modifiersSummary}</Text>}
-              {!!it.notes && <Text style={styles.itemNote} numberOfLines={2}>{it.notes}</Text>}
-            </View>
+          {it.isVeg != null ? <VegMark veg={it.isVeg} /> : <View style={styles.vegSpace} />}
+          <Text style={styles.itemQty}>{it.qty}×</Text>
+          <View style={styles.itemMid}>
+            <Text style={styles.itemName} numberOfLines={2}>{it.name}</Text>
+            {!!it.modifiersSummary && <Text style={styles.itemNote} numberOfLines={2}>{it.modifiersSummary}</Text>}
+            {!!it.notes && <Text style={styles.itemNote} numberOfLines={2}>{it.notes}</Text>}
           </View>
           <Text style={styles.itemTotal}>{fmtMoney(it.total)}</Text>
         </View>
       ))}
-
-      {/* Voided lines — shown struck-through so the bill reconciles with what
-          was actually rung up. These don't count toward the order total. */}
+      {/* Voided lines — struck through so the bill reconciles with what was
+          rung up. They don't count toward the total. */}
       {(order.cancelledItems ?? []).map((it) => (
         <View key={it.id} style={styles.itemRow}>
-          <View style={styles.itemLeft}>
-            <Ionicons name="close" size={14} color={QuinckleColors.danger} style={{ marginTop: 2 }} />
-            <Text style={[styles.itemQty, styles.itemStruck]}>{it.qty}×</Text>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.itemName, styles.itemStruck]} numberOfLines={2}>{it.name}</Text>
-              {!!it.modifiersSummary && <Text style={styles.itemNote} numberOfLines={2}>{it.modifiersSummary}</Text>}
-            </View>
+          <View style={styles.vegSpace} />
+          <Text style={[styles.itemQty, styles.struck]}>{it.qty}×</Text>
+          <View style={styles.itemMid}>
+            <Text style={[styles.itemName, styles.struck]} numberOfLines={2}>{it.name}</Text>
           </View>
-          <View style={styles.removedTag}>
-            <Text style={styles.removedTagText}>Removed</Text>
-          </View>
+          <View style={styles.removedTag}><Text style={styles.removedText}>Removed</Text></View>
         </View>
       ))}
-
-      <View style={styles.orderFooter}>
-        <View style={styles.methodWrap}>
-          {methods.map((m) => (
-            <View key={m} style={styles.methodChip}>
-              <Text style={styles.methodChipText}>{METHOD_LABEL[m] ?? m}</Text>
-            </View>
-          ))}
-          {!!order.paymentStatus && (
-            <Text style={styles.payStatusText}>{prettyPaymentStatus(order.paymentStatus)}</Text>
-          )}
-        </View>
-        <Text style={styles.orderSubtotal}>{fmtMoney(order.subtotal)}</Text>
-      </View>
-
-      {!!order.paymentSummary?.collectedBy && (
-        <Text style={styles.collectedBy}>
-          Collected by {order.paymentSummary.collectedBy}
-          {order.paymentSummary.confirmedAt ? ` · ${fmtDateTime(order.paymentSummary.confirmedAt)}` : ''}
-        </Text>
-      )}
-
       {refundable && (
-        <TouchableOpacity style={styles.refundBtn} onPress={() => onRefund!(order)} activeOpacity={0.8}>
-          <Ionicons name="arrow-undo-outline" size={14} color={QuinckleColors.textSecondary} />
-          <Text style={styles.refundBtnText}>Record a refund</Text>
-        </TouchableOpacity>
+        <PressScale scaleTo={0.97} style={styles.refundLink} onPress={() => onRefund!(order)} accessibilityRole="button" accessibilityLabel={`Record a refund on order ${order.shortId}`}>
+          <Ionicons name="arrow-undo-outline" size={15} color={QuinckleColors.textSecondary} />
+          <Text style={styles.refundText}>Record a refund</Text>
+        </PressScale>
       )}
     </View>
   );
@@ -383,114 +386,159 @@ export default function OrderDetail() {
     }
   }, [session, printing, meta, staffInfo, showDialog, chooseInvoicePrinters]);
 
-  const st = session ? statusMeta(session) : null;
+  const st = session ? statusLook(session) : null;
+  const cancelled = session?.statusView === 'CANCELLED';
+  const lines = session && !cancelled ? payLines(session) : [];
+  const due = Math.max(0, Number(session?.balanceDue ?? 0));
+  const isTakeaway = !!session && (String(session.channel ?? '').toUpperCase().includes('TAKE') || session.tableNumber == null);
+  const title = !session ? (ref || 'Bill')
+    : session.tableNumber != null ? `Table ${session.tableNumber}`
+    : (session.pickupToken ?? 'Takeaway');
+  // Until the bill loads, show only the ref the ledger passed in.
+  const sub = session ? [isTakeaway ? 'Takeaway' : 'Dine in', orderLabel(session)].filter(Boolean).join(' · ') : '';
+  const itemCount = (session?.orders ?? []).reduce((n, o) => n + (o.items ?? []).reduce((m, it) => m + (it.qty || 0), 0), 0);
+  const canEbill = !!session && (session.status === 'CLOSED' || session.status === 'PAID');
+  const onRefund = (order: LedgerOrder) => {
+    // The ledger does not carry per-order refunds, so the order total is the
+    // opening ceiling; the server is authoritative and reports the real
+    // figure if this is a second refund.
+    setRefundCeiling(Number(order.total ?? order.subtotal ?? 0));
+    setRefundTarget(order);
+  };
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={styles.headerBar}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()} activeOpacity={0.7}>
+      {/* Header (Partner §4.6): round back, the table and channel, status pill */}
+      <View style={styles.header}>
+        <PressScale scaleTo={0.92} style={styles.backBtn} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back">
           <Ionicons name="chevron-back" size={22} color={QuinckleColors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle} numberOfLines={1}>{ref || (session && orderLabel(session)) || 'Order'}</Text>
-        <View style={styles.btnPlaceholder} />
+        </PressScale>
+        <View style={styles.headerWho}>
+          <Text style={styles.headerTitle} numberOfLines={1}>{title}</Text>
+          <Text style={styles.headerSub} numberOfLines={1}>{sub}</Text>
+        </View>
+        {st && (
+          <View style={[styles.statusPill, { backgroundColor: st.bg }]}>
+            <Text style={[styles.statusText, { color: st.color }]}>{st.label}</Text>
+          </View>
+        )}
       </View>
 
       {loading ? (
         <View style={styles.center}><LogoLoader label="Loading the order" /></View>
       ) : error ? (
         <View style={styles.center}>
-          <Ionicons name="alert-circle-outline" size={32} color={QuinckleColors.danger} />
           <Text style={styles.errorText}>{error}</Text>
-          <TouchableOpacity onPress={load} style={styles.retryBtn}><Text style={styles.retryText}>Retry</Text></TouchableOpacity>
+          <PressScale scaleTo={0.96} onPress={load} style={styles.retryBtn}><Text style={styles.retryText}>Try again</Text></PressScale>
         </View>
       ) : session ? (
-        <ScrollView
-          contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + Spacing.huge }]}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Session meta */}
-          <View style={styles.metaCard}>
-            <View style={styles.metaTopRow}>
-              <Text style={styles.metaTable}>
-                {session.tableNumber != null ? `Table ${session.tableNumber}` : 'Walk-in'}
-              </Text>
-              {st && (
-                <View style={[styles.statusBadge, { borderColor: st.color }]}>
-                  <View style={[styles.statusDot, { backgroundColor: st.color }]} />
-                  <Text style={[styles.statusText, { color: st.color }]}>{st.label}</Text>
+        <>
+          <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+            {/* Bill total, and how it was paid */}
+            <View style={styles.card}>
+              <View style={styles.heroTop}>
+                <Text style={styles.heroLabel}>{cancelled ? 'Cancelled bill' : 'Bill total'}</Text>
+                <Text style={styles.heroMeta}>{itemCount} item{itemCount === 1 ? '' : 's'} · {fmtTime(session.openedAt)}</Text>
+              </View>
+              <Text style={[styles.heroAmount, cancelled && styles.struck]}>{fmtMoney(session.billTotal || session.foodSubtotal)}</Text>
+              {(lines.length > 0 || due > 0) && <View style={styles.heroSep} />}
+              {lines.map((l) => (
+                <View key={l.key} style={styles.payRow}>
+                  <View style={[styles.payIcon, { backgroundColor: tint(l.hue, 0.18) }]}>
+                    <Ionicons name={l.icon} size={18} color={l.hue} />
+                  </View>
+                  <View style={styles.payMid}>
+                    <Text style={styles.payLabel} numberOfLines={1}>{l.label}</Text>
+                    {l.by.length > 0 && <Text style={styles.paySub} numberOfLines={1}>By {l.by.join(', ')}</Text>}
+                  </View>
+                  <Text style={styles.payAmount}>{fmtMoney(l.amount)}</Text>
+                </View>
+              ))}
+              {due > 0 && !cancelled && (
+                <View style={styles.payRow}>
+                  <View style={[styles.payIcon, { backgroundColor: QuinckleColors.warningSoft }]}>
+                    <Ionicons name="time-outline" size={18} color={QuinckleColors.warning} />
+                  </View>
+                  <View style={styles.payMid}>
+                    <Text style={styles.payLabel}>Not paid yet</Text>
+                  </View>
+                  <Text style={[styles.payAmount, { color: QuinckleColors.warning }]}>{fmtMoney(due)}</Text>
                 </View>
               )}
             </View>
-            {(session.customerName || session.customerPhone) && (
-              <Text style={styles.metaCustomer}>
-                {session.customerName || 'Guest'}{session.customerPhone ? ` · ${session.customerPhone}` : ''}
-              </Text>
+
+            {/* Items, round by round */}
+            {(session.orders ?? []).length > 0 && (
+              <>
+                <Text style={styles.sectionLabel}>
+                  Items{(session.orders ?? []).length > 1 ? ` · ${(session.orders ?? []).length} rounds` : ''}
+                </Text>
+                <View style={styles.card}>
+                  {(session.orders ?? []).map((o, i) => (
+                    <Round key={o.id} order={o} first={i === 0} onRefund={onRefund} />
+                  ))}
+                </View>
+              </>
             )}
-            <Text style={styles.metaTime}>
-              {fmtDateTime(session.openedAt)}
-              {session.closedAt ? ` – ${fmtTime(session.closedAt)}` : ''}
-              {session.durationMins > 0 ? ` · ${session.durationMins} min` : ''}
-            </Text>
-          </View>
 
-          {/* Orders */}
-          <Text style={styles.sectionLabel}>Orders ({session.orders?.length ?? 0})</Text>
-          {(session.orders ?? []).map((o) => (
-            <OrderCard
-              key={o.id}
-              order={o}
-              onRefund={(order) => {
-                // The ledger does not carry per-order refunds, so the order
-                // total is the opening ceiling; the server is authoritative and
-                // reports the real figure if this is a second refund.
-                setRefundCeiling(Number(order.total ?? order.subtotal ?? 0));
-                setRefundTarget(order);
-              }}
-            />
-          ))}
+            {/* The bill */}
+            <Text style={styles.sectionLabel}>Bill</Text>
+            <View style={styles.card}>
+              <InfoRow label="Food subtotal" value={fmtMoney(session.foodSubtotal)} />
+              {session.totalDiscount > 0 && <><View style={styles.sep} /><InfoRow label="Discount" value={`−${fmtMoney(session.totalDiscount)}`} valueColor={QuinckleColors.success} /></>}
+              {session.chargesGstTotal > 0 && <><View style={styles.sep} /><InfoRow label="Charges & GST" value={fmtMoney(session.chargesGstTotal)} /></>}
+              {session.totalTip > 0 && <><View style={styles.sep} /><InfoRow label="Tip" value={fmtMoney(session.totalTip)} /></>}
+              <View style={styles.sep} />
+              <InfoRow label="Total" value={fmtMoney(session.billTotal)} strong />
+              {due > 0 && !cancelled && (
+                <>
+                  <View style={styles.sep} />
+                  <InfoRow label="Collected" value={fmtMoney(session.grandTotal)} />
+                  <View style={styles.sep} />
+                  <InfoRow label="Balance due" value={fmtMoney(due)} valueColor={QuinckleColors.warning} />
+                </>
+              )}
+            </View>
 
-          {/* Totals */}
-          <View style={styles.totalsCard}>
-            <TotalRow label="Food subtotal" value={fmtMoney(session.foodSubtotal)} />
-            {session.totalDiscount > 0 && <TotalRow label="Discount" value={`– ${fmtMoney(session.totalDiscount)}`} />}
-            {session.chargesGstTotal > 0 && <TotalRow label="Charges & GST" value={fmtMoney(session.chargesGstTotal)} />}
-            {session.totalTip > 0 && <TotalRow label="Tip" value={fmtMoney(session.totalTip)} />}
-            <View style={styles.totalsDivider} />
-            <TotalRow label="Bill total" value={fmtMoney(session.billTotal)} strong />
-            <TotalRow label="Collected" value={fmtMoney(session.grandTotal)} />
-            {!!session.balanceDue && session.balanceDue > 0 && (
-              <TotalRow label="Balance due" value={fmtMoney(session.balanceDue)} accent />
+            {/* Details */}
+            <Text style={styles.sectionLabel}>Details</Text>
+            <View style={styles.card}>
+              {!!session.invoiceNumber && <><InfoRow label="Invoice no." value={session.invoiceNumber} /><View style={styles.sep} /></>}
+              <InfoRow label="Order no." value={shortOrderRef(session.sessionRef, session.pickupToken) ?? '—'} />
+              <View style={styles.sep} />
+              <InfoRow label="Date" value={fmtDate(session.openedAt)} />
+              <View style={styles.sep} />
+              <InfoRow label="Time" value={`${fmtTime(session.openedAt)}${session.closedAt ? ` – ${fmtTime(session.closedAt)}` : ''}`} />
+              {session.durationMins > 0 && <><View style={styles.sep} /><InfoRow label="Duration" value={fmtDuration(session.durationMins)} /></>}
+              {(session.customerName || session.customerPhone) && (
+                <><View style={styles.sep} /><InfoRow label="Guest" value={[session.customerName, session.customerPhone].filter(Boolean).join(' · ')} /></>
+              )}
+            </View>
+          </ScrollView>
+
+          {/* The two things staff do here, always in reach */}
+          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, Spacing.md) }]}>
+            {canEbill && (
+              <PressScale scaleTo={0.98} style={styles.ghostBtn} onPress={() => setEbillOpen(true)} accessibilityRole="button" accessibilityLabel="Send e-bill on WhatsApp">
+                <Ionicons name="logo-whatsapp" size={19} color={QuinckleColors.textPrimary} />
+                <Text style={styles.ghostText}>E-bill</Text>
+              </PressScale>
             )}
-            <View style={styles.totalsDivider} />
-            <TotalRow
-              label={`Quinckle's cut${session.commissionRate ? ` (${(session.commissionRate * 100).toFixed(1)}%)` : ''}`}
-              value={fmtMoney(session.quincklesCut)}
-            />
+            <PressScale
+              scaleTo={0.98}
+              style={[styles.mainBtn, printing && styles.mainBtnBusy]}
+              onPress={() => { void handleReprint(); }}
+              disabled={printing}
+              accessibilityRole="button"
+              accessibilityLabel="Print bill"
+            >
+              {printing
+                ? <Spinner size="small" color="#FFFFFF" />
+                : <Ionicons name="print-outline" size={19} color="#FFFFFF" />}
+              <Text style={styles.mainText}>{printing ? 'Printing…' : 'Print bill'}</Text>
+            </PressScale>
           </View>
-
-          {/* Reprint invoice */}
-          <TouchableOpacity
-            style={[styles.reprintBtn, printing && styles.reprintBtnDisabled]}
-            onPress={() => { void handleReprint(); }}
-            disabled={printing}
-            activeOpacity={0.85}
-          >
-            {printing
-              ? <Spinner size="small" color="#fff" />
-              : <Ionicons name="print-outline" size={18} color="#fff" />}
-            <Text style={styles.reprintBtnText}>{printing ? 'Printing…' : 'Reprint Invoice'}</Text>
-          </TouchableOpacity>
-
-          {/* Send the guest's bill on WhatsApp — settled bills only; the
-              backend re-checks and owns credits. */}
-          {(session.status === 'CLOSED' || session.status === 'PAID') && (
-            <TouchableOpacity style={styles.ebillBtn} onPress={() => setEbillOpen(true)} activeOpacity={0.85}>
-              <Ionicons name="logo-whatsapp" size={18} color="#16A34A" />
-              <Text style={styles.ebillBtnText}>Send e-bill on WhatsApp</Text>
-            </TouchableOpacity>
-          )}
-        </ScrollView>
+        </>
       ) : null}
 
       {session && (
@@ -505,7 +553,6 @@ export default function OrderDetail() {
         onClose={closeDialog}
       />
 
-      {/* Tap-to-paper print progress */}
       <RefundSheet
         visible={!!refundTarget}
         refundable={refundCeiling}
@@ -518,6 +565,7 @@ export default function OrderDetail() {
       {managerPinSheet}
 
       {invoicePrinterSheet}
+      {/* Tap-to-paper print progress */}
       <PrintProgressOverlay job={printJob} onDismiss={() => setPrintJob(null)} />
     </View>
   );
@@ -525,107 +573,103 @@ export default function OrderDetail() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: QuinckleColors.background },
-  headerBar: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md,
-    borderBottomWidth: 1, borderBottomColor: QuinckleColors.border,
+
+  header: {
+    flexDirection: 'row', alignItems: 'center', gap: Spacing.md,
+    paddingHorizontal: Spacing.xl, paddingVertical: Spacing.md,
   },
   backBtn: {
-    width: 38, height: 38, borderRadius: Radius.md,
-    backgroundColor: QuinckleColors.surfaceMuted,
-    borderWidth: 1, borderColor: QuinckleColors.border,
-    alignItems: 'center', justifyContent: 'center',
+    width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: QuinckleColors.surface, borderWidth: 0.5, borderColor: QuinckleColors.borderStrong,
   },
-  btnPlaceholder: { width: 38, height: 38 },
-  headerTitle: { color: QuinckleColors.textPrimary, fontSize: 16, fontWeight: '700', letterSpacing: -0.2, flex: 1, textAlign: 'center', marginHorizontal: Spacing.sm },
+  headerWho: { flex: 1, paddingLeft: Spacing.xs },
+  headerTitle: { ...Typography.title, color: QuinckleColors.textPrimary },
+  headerSub: { fontSize: 12.5, fontWeight: '500', color: QuinckleColors.textSecondary, marginTop: 1 },
+  statusPill: { borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 5 },
+  statusText: { fontSize: 12, fontWeight: '700' },
 
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.md, padding: Spacing.xl },
-  errorText: { color: QuinckleColors.textTertiary, fontSize: 13, textAlign: 'center' },
+  errorText: { ...Typography.caption, color: QuinckleColors.textTertiary, textAlign: 'center' },
   retryBtn: {
-    marginTop: Spacing.sm, paddingHorizontal: Spacing.lg, paddingVertical: Spacing.sm,
-    borderRadius: Radius.md, backgroundColor: QuinckleColors.primarySoft,
-    borderWidth: 1, borderColor: QuinckleColors.primarySoftBorder,
+    paddingHorizontal: Spacing.xl, height: 40, borderRadius: Radius.pill, justifyContent: 'center',
+    backgroundColor: QuinckleColors.surface, borderWidth: 0.5, borderColor: QuinckleColors.borderStrong,
   },
-  retryText: { color: QuinckleColors.primary, fontSize: 13, fontWeight: '700' },
+  retryText: { ...Typography.caption, fontWeight: '700', color: QuinckleColors.textPrimary },
 
-  scroll: { padding: Spacing.lg },
-
-  metaCard: {
-    backgroundColor: QuinckleColors.surface, borderRadius: Radius.lg,
-    borderWidth: 1, borderColor: QuinckleColors.border,
-    padding: Spacing.lg, marginBottom: Spacing.lg,
+  scroll: { paddingHorizontal: Spacing.xl, paddingTop: Spacing.xs, paddingBottom: Spacing.xxl },
+  sectionLabel: { ...Typography.label, color: QuinckleColors.textSecondary, marginTop: Spacing.xl, marginBottom: Spacing.sm },
+  card: {
+    backgroundColor: QuinckleColors.surface, borderRadius: Radius.xl, overflow: 'hidden',
+    borderWidth: 0.5, borderColor: QuinckleColors.border,
   },
-  metaTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  metaTable: { color: QuinckleColors.textPrimary, fontSize: 18, fontWeight: '800', letterSpacing: -0.4 },
-  statusBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 4 },
-  statusDot: { width: 7, height: 7, borderRadius: 4 },
-  statusText: { fontSize: 11.5, fontWeight: '700' },
-  metaCustomer: { color: QuinckleColors.textSecondary, fontSize: 13, marginTop: Spacing.sm },
-  metaTime: { color: QuinckleColors.textTertiary, fontSize: 12, marginTop: 4 },
+  sep: { height: 0.5, backgroundColor: QuinckleColors.borderSubtle, marginLeft: Spacing.lg },
+  sepFull: { height: 0.5, backgroundColor: QuinckleColors.borderSubtle },
 
-  sectionLabel: { color: QuinckleColors.textTertiary, fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: Spacing.sm, marginLeft: 2 },
-
-  orderCard: {
-    backgroundColor: QuinckleColors.surface, borderRadius: Radius.lg,
-    borderWidth: 1, borderColor: QuinckleColors.border,
-    padding: Spacing.lg, marginBottom: Spacing.md,
+  // Bill total + payment lines
+  heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Spacing.lg, paddingTop: Spacing.lg },
+  heroLabel: { ...Typography.caption, color: QuinckleColors.textSecondary },
+  heroMeta: { ...Typography.caption, color: QuinckleColors.textTertiary },
+  heroAmount: {
+    fontSize: 34, fontWeight: '300', letterSpacing: -1, color: QuinckleColors.textPrimary,
+    fontVariant: ['tabular-nums'], paddingHorizontal: Spacing.lg, marginTop: 2, marginBottom: Spacing.md,
   },
-  orderHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.sm },
-  orderRef: { color: QuinckleColors.textPrimary, fontSize: 13, fontWeight: '700' },
-  orderTime: { color: QuinckleColors.textTertiary, fontSize: 12 },
-  itemRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingVertical: 5, gap: Spacing.sm },
-  itemLeft: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, flex: 1 },
-  vegDot: { width: 14, height: 14, borderRadius: 3, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
-  vegInner: { width: 6, height: 6, borderRadius: 3 },
-  itemQty: { color: QuinckleColors.textSecondary, fontSize: 13, fontWeight: '700', marginTop: 1 },
-  itemName: { color: QuinckleColors.textPrimary, fontSize: 13.5 },
-  itemNote: { color: QuinckleColors.textTertiary, fontSize: 11.5, marginTop: 2, fontStyle: 'italic' },
-  itemTotal: { color: QuinckleColors.textPrimary, fontSize: 13.5, fontWeight: '600' },
-  itemStruck: { color: QuinckleColors.textTertiary, textDecorationLine: 'line-through' },
-  removedTag: { backgroundColor: QuinckleColors.dangerSoft, borderRadius: Radius.sm, paddingHorizontal: 7, paddingVertical: 2 },
-  removedTagText: { color: QuinckleColors.danger, fontSize: 10, fontWeight: '700' },
-  orderFooter: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    marginTop: Spacing.sm, paddingTop: Spacing.sm, borderTopWidth: 1, borderTopColor: QuinckleColors.borderSubtle,
-  },
-  methodWrap: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, flexShrink: 1, flexWrap: 'wrap' },
-  methodChip: { backgroundColor: QuinckleColors.surfaceMuted, borderRadius: Radius.sm, paddingHorizontal: 8, paddingVertical: 2, borderWidth: 1, borderColor: QuinckleColors.border },
-  methodChipText: { color: QuinckleColors.textSecondary, fontSize: 10.5, fontWeight: '700' },
-  payStatusText: { color: QuinckleColors.textTertiary, fontSize: 11.5 },
-  orderSubtotal: { color: QuinckleColors.textPrimary, fontSize: 14, fontWeight: '700' },
-  collectedBy: { color: QuinckleColors.textTertiary, fontSize: 11, marginTop: Spacing.sm },
+  heroSep: { height: 0.5, backgroundColor: QuinckleColors.borderSubtle },
+  payRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md },
+  payIcon: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  payMid: { flex: 1 },
+  payLabel: { fontSize: 15, fontWeight: '600', color: QuinckleColors.textPrimary },
+  paySub: { fontSize: 12.5, fontWeight: '500', color: QuinckleColors.textTertiary, marginTop: 1 },
+  payAmount: { fontSize: 15, fontWeight: '600', color: QuinckleColors.textPrimary, fontVariant: ['tabular-nums'] },
 
-  totalsCard: {
-    backgroundColor: QuinckleColors.surface, borderRadius: Radius.lg,
-    borderWidth: 1, borderColor: QuinckleColors.border,
-    padding: Spacing.lg, marginTop: Spacing.sm,
+  // Rounds of items
+  roundHead: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: Spacing.lg, paddingTop: Spacing.md, paddingBottom: 2,
   },
-  totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4 },
-  totalLabel: { color: QuinckleColors.textSecondary, fontSize: 13 },
-  totalLabelStrong: { color: QuinckleColors.textPrimary, fontWeight: '700' },
-  totalValue: { color: QuinckleColors.textSecondary, fontSize: 13 },
-  totalValueStrong: { color: QuinckleColors.textPrimary, fontSize: 15, fontWeight: '800' },
-  totalsDivider: { height: 1, backgroundColor: QuinckleColors.border, marginVertical: Spacing.sm },
-
-  refundBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    marginTop: Spacing.md, paddingVertical: 9, borderRadius: Radius.md,
-    borderWidth: 1, borderColor: QuinckleColors.border,
+  roundRef: { ...Typography.label, color: QuinckleColors.textTertiary, letterSpacing: 0.5 },
+  roundTime: { ...Typography.micro, color: QuinckleColors.textMuted },
+  itemRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, paddingHorizontal: Spacing.lg, paddingVertical: 9 },
+  vegBox: { width: 13, height: 13, borderRadius: 3, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', marginTop: 3 },
+  vegDot: { width: 5, height: 5, borderRadius: 3 },
+  vegSpace: { width: 13 },
+  itemQty: { ...Typography.caption, color: QuinckleColors.textTertiary, minWidth: 22, marginTop: 1 },
+  itemMid: { flex: 1 },
+  itemName: { ...Typography.body, color: QuinckleColors.textPrimary },
+  itemNote: { ...Typography.micro, color: QuinckleColors.textTertiary, marginTop: 2 },
+  itemTotal: { ...Typography.body, color: QuinckleColors.textPrimary, fontVariant: ['tabular-nums'] },
+  struck: { color: QuinckleColors.textTertiary, textDecorationLine: 'line-through' },
+  removedTag: { backgroundColor: QuinckleColors.dangerSoft, borderRadius: Radius.pill, paddingHorizontal: 8, paddingVertical: 2, marginTop: 2 },
+  removedText: { color: QuinckleColors.danger, fontSize: 10.5, fontWeight: '700' },
+  refundLink: {
+    flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6,
+    marginLeft: Spacing.lg, marginTop: 2, marginBottom: Spacing.md,
+    paddingHorizontal: Spacing.md, height: 32, borderRadius: Radius.pill,
+    backgroundColor: QuinckleColors.surfaceElevated,
   },
-  refundBtnText: { color: QuinckleColors.textSecondary, fontSize: 12.5, fontWeight: '700' },
+  refundText: { fontSize: 12.5, fontWeight: '600', color: QuinckleColors.textSecondary },
 
-  reprintBtn: {
+  // Label / value rows
+  infoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.md, paddingHorizontal: Spacing.lg, paddingVertical: 12 },
+  infoLabel: { ...Typography.body, color: QuinckleColors.textSecondary },
+  infoLabelStrong: { ...Typography.bodyStrong, color: QuinckleColors.textPrimary },
+  infoValue: { ...Typography.body, color: QuinckleColors.textPrimary, flexShrink: 1, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  infoValueStrong: { ...Typography.subtitle },
+
+  // Pinned actions
+  footer: {
+    flexDirection: 'row', gap: Spacing.sm, paddingHorizontal: Spacing.xl, paddingTop: Spacing.md,
+    borderTopWidth: 0.5, borderTopColor: QuinckleColors.border, backgroundColor: QuinckleColors.background,
+  },
+  ghostBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.sm,
-    height: 52, borderRadius: Radius.md, marginTop: Spacing.xl,
-    backgroundColor: QuinckleColors.primary,
+    height: 52, paddingHorizontal: Spacing.xl, borderRadius: Radius.pill,
+    backgroundColor: QuinckleColors.surface, borderWidth: 0.5, borderColor: QuinckleColors.borderStrong,
   },
-  reprintBtnDisabled: { opacity: 0.6 },
-  reprintBtnText: { color: '#fff', fontSize: 15, fontWeight: '800' },
-
-  ebillBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.sm,
-    height: 52, borderRadius: Radius.md, marginTop: Spacing.sm,
-    borderWidth: 1, borderColor: 'rgba(22,163,74,0.45)', backgroundColor: 'rgba(22,163,74,0.10)',
+  ghostText: { fontSize: 15, fontWeight: '700', color: QuinckleColors.textPrimary },
+  mainBtn: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.sm,
+    height: 52, borderRadius: Radius.pill, backgroundColor: QuinckleColors.primary,
   },
-  ebillBtnText: { color: '#22C55E', fontSize: 15, fontWeight: '800' },
+  mainBtnBusy: { opacity: 0.7 },
+  mainText: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
 });

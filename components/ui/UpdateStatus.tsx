@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, Animated, Easing, StyleSheet } from 'reac
 import { Spinner } from '@/components/ui/Spinner';
 import { Ionicons } from '@expo/vector-icons';
 import * as Updates from 'expo-updates';
-import { QuinckleColors, Radius, Spacing } from '../../constants/Colors';
+import { QuinckleColors, Radius } from '../../constants/Colors';
 
 function shortId(id?: string | null): string {
   return id ? id.replace(/-/g, '').slice(0, 8) : '—';
@@ -147,13 +147,12 @@ export default function UpdateStatus() {
 
 const styles = StyleSheet.create({
   section: {
-    backgroundColor: QuinckleColors.surfaceMuted,
+    // Sits among the More page's cards, so it takes their surface and edge.
+    backgroundColor: QuinckleColors.surface,
     borderRadius: Radius.xl,
-    borderWidth: 1,
+    borderWidth: 0.5,
     borderColor: QuinckleColors.border,
     padding: 14,
-    marginHorizontal: Spacing.lg,
-    marginBottom: Spacing.md,
   },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   iconWrap: {

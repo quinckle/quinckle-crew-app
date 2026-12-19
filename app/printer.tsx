@@ -11,7 +11,7 @@ import {
   Text,
   View,
   ScrollView,
-  TouchableOpacity,
+  Pressable,
   TextInput,
   Platform,
 } from 'react-native';
@@ -20,7 +20,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { QuinckleColors, Radius, Spacing } from '../constants/Colors';
+import { QuinckleColors, Radius, Spacing, Typography } from '../constants/Colors';
+import { PressScale } from '../components/ui/PressScale';
+import { BottomSheet } from '../components/ui/BottomSheet';
 import { ThemedDialog } from '../components/ui/themed-dialog';
 import { WidthPickerSheet } from '../components/ui/WidthPickerSheet';
 import { RolePickerSheet } from '../components/ui/RolePickerSheet';
@@ -72,6 +74,12 @@ function uniqueName(base: string, taken: string[]): string {
     if (!used.has(candidate.toLowerCase())) return candidate;
   }
 }
+
+/** Short form for the printer rows. */
+const ROW_ROLE: Record<string, string> = { KOT: 'Tickets', BILL: 'Bills', BOTH: 'Tickets + bills' };
+
+/** MOCKUP-TEMP: which layout option to show while we compare. */
+const LAYOUT: 'A' | 'B' = 'B';
 
 const ROLE_LABEL: Record<string, string> = {
   KOT: 'Kitchen tickets',
@@ -669,380 +677,305 @@ export default function PrinterScreen() {
   const isPairedLocally = localStatus === 'connected' || localStatus === 'disconnected';
   const serverPairedBySomeoneElse = serverStatus?.paired && serverStatus?.pairedById !== staffInfo?.id;
 
+  const transportName = (t?: string | null) => {
+    const k = String(t ?? '').toLowerCase();
+    return k === 'usb' ? 'USB' : k === 'network' ? 'Wi-Fi' : 'Bluetooth';
+  };
+  const myPrinter = registered.find((p) => p.hostDeviceId === myDeviceId) ?? null;
+  const connectedHere = localStatus === 'connected';
+
+  /** One venue printer: icon with a status dot, name, what it prints, where it
+   *  is connected; one small action on the right. Tapping the row opens its
+   *  actions (rename, what it prints, remove). */
+  const printerRow = (printer: RegisteredPrinter, i: number, compact: boolean) => {
+    const mine = printer.hostDeviceId === myDeviceId;
+    const busy = busyPrinterId === printer.id;
+    const failed = !!printer.lastError;
+    const where = failed ? 'Last print failed'
+      : mine ? 'This phone' : printer.hostDeviceId ? 'Another phone' : 'Not connected';
+    return (
+      <View key={printer.id}>
+        {i > 0 && <View style={styles.dividerWide} />}
+        <Pressable
+          style={({ pressed }) => [styles.printerRow, pressed && styles.rowPressed]}
+          onPress={() => { setMenuPrinter(printer); setMenuOpen(true); }}
+          accessibilityRole="button"
+          accessibilityLabel={`${printer.name}, ${ROLE_LABEL[printer.role]}, ${where}`}
+        >
+          <View style={styles.printerIcon}>
+            <Ionicons name="print-outline" size={20} color={QuinckleColors.textPrimary} />
+            {(mine || failed) && (
+              <View style={[styles.printerDot, { backgroundColor: failed ? QuinckleColors.warning : QuinckleColors.success }]} />
+            )}
+          </View>
+          <View style={styles.rowText}>
+            <Text style={styles.printerName} numberOfLines={1}>{printer.name}</Text>
+            <Text style={styles.rowSub} numberOfLines={2}>
+              {ROW_ROLE[printer.role] ?? ROLE_LABEL[printer.role]}
+              <Text style={failed ? styles.subWarn : mine ? styles.subOk : undefined}>{` · ${where}`}</Text>
+            </Text>
+          </View>
+          {busy ? (
+            <Spinner size="small" color={QuinckleColors.textSecondary} />
+          ) : compact ? (
+            <Ionicons name="chevron-forward" size={18} color={QuinckleColors.textMuted} />
+          ) : (
+            <PressScale
+              scaleTo={0.95}
+              style={styles.smallBtn}
+              onPress={() => void (mine ? handleTestPrinter(printer) : handleTakeOverHost(printer))}
+              accessibilityRole="button"
+              accessibilityLabel={mine ? `Test ${printer.name}` : `Use ${printer.name} on this phone`}
+            >
+              <Text style={styles.smallBtnText}>{mine ? 'Test' : 'Use here'}</Text>
+            </PressScale>
+          )}
+        </Pressable>
+      </View>
+    );
+  };
+
+  /** Bill options for prints from this phone. */
+  const billOptions = (
+    <View style={styles.card}>
+      <Pressable style={styles.row} onPress={() => handleUpiQrToggle(!upiQr)} accessibilityRole="switch" accessibilityState={{ checked: upiQr }} accessibilityLabel="UPI QR on bills">
+        <Ionicons name="qr-code-outline" size={21} color={QuinckleColors.textPrimary} />
+        <Text style={[styles.rowLabel, styles.rowText]}>UPI QR on bills</Text>
+        <Toggle on={upiQr} />
+      </Pressable>
+      {/* Venue logo at the top of bills — Android only, the iOS printer
+          bridge can't print images. */}
+      {Platform.OS === 'android' && (
+        <>
+          <View style={styles.dividerIcon} />
+          <Pressable style={styles.row} onPress={() => handleBillLogoToggle(!billLogo)} accessibilityRole="switch" accessibilityState={{ checked: billLogo }} accessibilityLabel="Logo on bills">
+            <Ionicons name="image-outline" size={21} color={QuinckleColors.textPrimary} />
+            <Text style={[styles.rowLabel, styles.rowText]}>Logo on bills</Text>
+            <Toggle on={billLogo} />
+          </Pressable>
+        </>
+      )}
+      {isPairedLocally && (
+        <>
+          <View style={styles.dividerIcon} />
+          <Pressable style={({ pressed }) => [styles.row, pressed && styles.rowPressed]} onPress={confirmUnpair} disabled={isUnpairing} accessibilityRole="button">
+            {isUnpairing ? <Spinner size="small" color={DANGER} /> : <Ionicons name="close-circle-outline" size={21} color={DANGER} />}
+            <Text style={[styles.rowLabel, styles.rowText, { color: DANGER }]}>Stop printing from this phone</Text>
+          </Pressable>
+        </>
+      )}
+    </View>
+  );
+
+  // Venue-wide print settings (auto-print, bill QR, logo position) are edited
+  // in the partner app and dashboard; crew devices only follow them.
+  const partnerNote = <Text style={styles.note}>Auto-print is set in the Partner app.</Text>;
+
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
-      {/* Header */}
+      {/* Header (Partner §4.6): round back, title; option A adds "+" */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
-          <Ionicons name="arrow-back" size={22} color={QuinckleColors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Printer</Text>
-        <View style={{ width: 36 }} />
+        <PressScale scaleTo={0.92} onPress={() => router.back()} style={styles.roundBtn} accessibilityRole="button" accessibilityLabel="Back">
+          <Ionicons name="chevron-back" size={22} color={QuinckleColors.textPrimary} />
+        </PressScale>
+        <Text style={styles.headerTitle}>Printers</Text>
+        {LAYOUT === 'A' && (
+          <PressScale scaleTo={0.92} onPress={handleScan} style={styles.roundBtn} accessibilityRole="button" accessibilityLabel="Add a printer">
+            <Ionicons name="add" size={24} color={QuinckleColors.textPrimary} />
+          </PressScale>
+        )}
       </View>
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={{ paddingBottom: insets.bottom + Spacing.xl }}
+        contentContainerStyle={[styles.scrollBody, { paddingBottom: insets.bottom + Spacing.xxl }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* The venue's printers. Every device sees the same list; the ones this
-            device physically drives are marked, and only those can be tested
-            from here. */}
-        <View style={styles.card}>
-          <Text style={styles.sectionLabel}>PRINTERS</Text>
-
-          {registered.length === 0 && (
-            <Text style={styles.emptyText}>
-              No printers yet. Add one below and choose what it prints.
-            </Text>
-          )}
-
-          {registered.map((printer) => {
-            const mine = printer.hostDeviceId === myDeviceId;
-            const busy = busyPrinterId === printer.id;
-            return (
-              <View key={printer.id} style={styles.printerRow}>
-                <View style={styles.printerHead}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.printerName} numberOfLines={1}>{printer.name}</Text>
-                    {!!printer.systemName && printer.systemName !== printer.name && (
-                      <Text style={styles.printerSystem} numberOfLines={1}>{printer.systemName}</Text>
-                    )}
-                    <Text style={styles.printerMeta}>
-                      {ROLE_LABEL[printer.role]} · {printer.paperWidth}mm
-                      {TRANSPORT_LABEL[printer.transport.toLowerCase()] ?? ''}
-                    </Text>
-                    <Text style={[styles.printerHost, mine && styles.printerHostMine]}>
-                      {mine
-                        ? 'Connected to this device'
-                        : printer.hostDeviceId
-                          ? 'Connected to another device'
-                          : 'Not connected to any device'}
-                      {printer.lastError ? ' · last print failed' : ''}
-                    </Text>
-                    {invoicePrinterCount >= 2 && printer.isDefaultBill && (
-                      <Text style={styles.printerDefault}>Default for bills</Text>
-                    )}
-                  </View>
-                  {busy && <Spinner size="small" color={QuinckleColors.primary} />}
+        {LAYOUT === 'A' ? (
+          <>
+            {/* A · Just the list: every printer, one action each; bill options under it */}
+            <View style={styles.card}>
+              {registered.length === 0 ? (
+                <View style={styles.empty}>
+                  <Text style={styles.emptyTitle}>No printers yet</Text>
+                  <Text style={styles.emptyText}>Add one and choose what it prints.</Text>
+                  <PressScale scaleTo={0.97} style={[styles.mainBtn, styles.emptyBtn]} onPress={handleScan} accessibilityRole="button">
+                    <Text style={styles.mainBtnText}>Add a printer</Text>
+                  </PressScale>
                 </View>
-
-                <View style={styles.printerActions}>
-                  {mine ? (
-                    <TouchableOpacity
-                      style={styles.printerAction}
-                      onPress={() => void handleTestPrinter(printer)}
-                      disabled={busy}
-                      activeOpacity={0.75}
-                    >
-                      <Ionicons name="print-outline" size={16} color={QuinckleColors.primary} />
-                      <Text style={[styles.printerActionText, { color: QuinckleColors.primary }]}>Test</Text>
-                    </TouchableOpacity>
-                  ) : (
-                    <TouchableOpacity
-                      style={styles.printerAction}
-                      onPress={() => void handleTakeOverHost(printer)}
-                      disabled={busy}
-                      activeOpacity={0.75}
-                    >
-                      <Ionicons name="phone-portrait-outline" size={16} color={QuinckleColors.primary} />
-                      <Text style={[styles.printerActionText, { color: QuinckleColors.primary }]}>Use this device</Text>
-                    </TouchableOpacity>
-                  )}
-
-                  <TouchableOpacity
-                    style={styles.printerAction}
-                    onPress={() => { setMenuPrinter(printer); setMenuOpen(true); }}
-                    disabled={busy}
-                    activeOpacity={0.75}
-                    accessibilityLabel={`More actions for ${printer.name}`}
-                  >
-                    <Ionicons name="ellipsis-horizontal" size={16} color={QuinckleColors.textPrimary} />
-                  </TouchableOpacity>
-                </View>
-              </View>
-            );
-          })}
-        </View>
-
-        {/* Venue-wide print settings (auto-print, bill QR, logo position) are
-            edited in the partner app and dashboard; crew devices only follow
-            them. Editing them here let any crew phone switch off auto-print
-            for the whole venue. */}
-        <View style={styles.noteRow}>
-          <Ionicons name="information-circle-outline" size={16} color={QuinckleColors.textTertiary} />
-          <Text style={styles.noteText}>
-            Auto-print and bill QR settings are managed in the Partner app.
-          </Text>
-        </View>
-
-        {/* Status card */}
-        <View style={styles.card}>
-          <Text style={styles.sectionLabel}>THIS DEVICE</Text>
-
-          <View style={styles.statusRow}>
-            <View style={[
-              styles.statusDot,
-              localStatus === 'connected' ? styles.dotGreen
-                : localStatus === 'disconnected' ? styles.dotYellow
-                  : styles.dotGrey,
-            ]} />
-            <View style={{ flex: 1 }}>
+              ) : registered.map((p, i) => printerRow(p, i, false))}
+            </View>
+            {partnerNote}
+            <Text style={styles.sectionLabel}>Bills from this phone</Text>
+            {billOptions}
+          </>
+        ) : (
+          <>
+            {/* B · This phone first: what this phone prints to, then the rest */}
+            <View style={styles.hero}>
+              <Text style={styles.heroLabel}>This phone prints to</Text>
               {isPairedLocally && config ? (
                 <>
-                  <Text style={styles.statusName}>{config.name}</Text>
-                  <Text style={styles.statusSub}>
-                    {localStatus === 'connected'
-                      ? `Connected · ${config.paperWidth}mm${TRANSPORT_LABEL[config.transport] ?? ''}`
-                      : 'Disconnected — tap re-pair to reconnect'}
-                  </Text>
-                </>
-              ) : serverStatus?.paired ? (
-                <>
-                  <Text style={styles.statusName}>{serverStatus.printerName ?? 'Printer'}</Text>
-                  <Text style={styles.statusSub}>
-                    Paired by {serverStatus.pairedByName ?? 'another device'} · tap below to take over
-                  </Text>
+                  <Text style={styles.heroName} numberOfLines={1}>{config.name}</Text>
+                  <View style={styles.heroStatus}>
+                    <View style={[styles.heroDot, { backgroundColor: connectedHere ? QuinckleColors.success : QuinckleColors.warning }]} />
+                    <Text style={styles.heroStatusText}>
+                      {connectedHere ? `Connected · ${transportName(config.transport)}` : 'Not reachable · check the printer'}
+                    </Text>
+                  </View>
+                  <View style={styles.heroBtns}>
+                    <PressScale scaleTo={0.97} style={[styles.mainBtn, styles.heroBtnFlex, isTesting && styles.busy]} onPress={handleTestPrint} disabled={isTesting} accessibilityRole="button">
+                      {isTesting ? <Spinner size="small" color="#fff" /> : <Ionicons name="print-outline" size={18} color="#fff" />}
+                      <Text style={styles.mainBtnText}>Print a test</Text>
+                    </PressScale>
+                    <PressScale scaleTo={0.97} style={styles.ghostBtn} onPress={handleScan} accessibilityRole="button">
+                      <Text style={styles.ghostBtnText}>Change</Text>
+                    </PressScale>
+                  </View>
                 </>
               ) : (
-                <Text style={styles.statusName}>No printer paired</Text>
+                <>
+                  <Text style={[styles.heroName, styles.heroNameOff]}>No printer yet</Text>
+                  <Text style={styles.heroStatusText}>
+                    {myPrinter ? `${myPrinter.name} is set up but not reachable` : serverPairedBySomeoneElse
+                      ? `${serverStatus?.pairedByName ?? 'Another phone'} prints right now`
+                      : 'Kitchen tickets and bills won’t print from here'}
+                  </Text>
+                  <PressScale scaleTo={0.97} style={[styles.mainBtn, styles.heroSingle]} onPress={handleScan} accessibilityRole="button">
+                    <Ionicons name="add" size={20} color="#fff" />
+                    <Text style={styles.mainBtnText}>Pair a printer</Text>
+                  </PressScale>
+                </>
               )}
             </View>
-          </View>
 
-          {/* UPI scan-to-pay QR on bills */}
-          <View style={styles.autoPrintRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.autoPrintLabel}>Print UPI QR on bills</Text>
-              <Text style={styles.autoPrintSub}>Scan-to-pay QR with the exact amount on unpaid bills</Text>
-            </View>
-            <TouchableOpacity
-              onPress={() => handleUpiQrToggle(!upiQr)}
-              activeOpacity={0.8}
-              style={[styles.toggleTrack, upiQr && styles.toggleTrackOn]}
-            >
-              <View style={[styles.toggleThumb, upiQr && styles.toggleThumbOn]} />
-            </TouchableOpacity>
-          </View>
-
-          {/* Venue logo at the top of bills — Android only, the iOS printer
-              bridge can't print images. */}
-          {Platform.OS === 'android' && (
-            <View style={styles.autoPrintRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.autoPrintLabel}>Print logo on bills</Text>
-                <Text style={styles.autoPrintSub}>Your restaurant logo at the top of every bill from this device</Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => handleBillLogoToggle(!billLogo)}
-                activeOpacity={0.8}
-                style={[styles.toggleTrack, billLogo && styles.toggleTrackOn]}
-              >
-                <View style={[styles.toggleThumb, billLogo && styles.toggleThumbOn]} />
-              </TouchableOpacity>
-            </View>
-          )}
-        </View>
-
-        {/* Actions */}
-        {isPairedLocally && (
-          <View style={styles.actionsCard}>
-            <TouchableOpacity
-              style={[styles.actionBtn, isTesting && styles.actionBtnDisabled]}
-              onPress={handleTestPrint}
-              disabled={isTesting}
-              activeOpacity={0.75}
-            >
-              {isTesting
-                ? <Spinner size="small" color={QuinckleColors.primary} />
-                : <Ionicons name="print-outline" size={18} color={QuinckleColors.primary} />
-              }
-              <Text style={styles.actionBtnText}>Print test page</Text>
-            </TouchableOpacity>
-
-            <View style={styles.actionDivider} />
-
-            <TouchableOpacity
-              style={[styles.actionBtn, styles.actionBtnSecondary]}
-              onPress={handleScan}
-              activeOpacity={0.75}
-            >
-              <Ionicons name="bluetooth" size={18} color={QuinckleColors.textPrimary} />
-              <Text style={[styles.actionBtnText, { color: QuinckleColors.textPrimary }]}>Re-pair printer</Text>
-            </TouchableOpacity>
-
-            <View style={styles.actionDivider} />
-
-            <TouchableOpacity
-              style={[styles.actionBtn, isUnpairing && styles.actionBtnDisabled]}
-              onPress={confirmUnpair}
-              disabled={isUnpairing}
-              activeOpacity={0.75}
-            >
-              {isUnpairing
-                ? <Spinner size="small" color={QuinckleColors.danger} />
-                : <Ionicons name="trash-outline" size={18} color={QuinckleColors.danger} />
-              }
-              <Text style={[styles.actionBtnText, { color: QuinckleColors.danger }]}>Unpair</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {/* Pair button for unpaired device */}
-        {!isPairedLocally && !showScanView && (
-          <TouchableOpacity
-            style={styles.pairCta}
-            onPress={handleScan}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="bluetooth" size={20} color="#fff" />
-            <Text style={styles.pairCtaText}>
-              {serverPairedBySomeoneElse ? 'Pair printer (take over)' : 'Pair Printer'}
-            </Text>
-          </TouchableOpacity>
-        )}
-
-        {/* Device scan list */}
-        {showScanView && (
-          <View style={styles.scanCard}>
-            <View style={styles.scanHeader}>
-              <Text style={styles.sectionLabel}>NEARBY BLUETOOTH DEVICES</Text>
-              {isScanning && <Spinner size="small" color={QuinckleColors.primary} />}
-            </View>
-
-            {devices.length === 0 && !isScanning && (
-              <Text style={styles.emptyText}>No devices found. Ensure printer is powered on.</Text>
-            )}
-
-            {devices.map((device) => (
-              <TouchableOpacity
-                key={device.address}
-                style={[styles.deviceRow, isPairing && selectedDevice?.address === device.address && styles.deviceRowLoading]}
-                onPress={() => handlePair(device)}
-                disabled={isPairing}
-                activeOpacity={0.75}
-              >
-                <Ionicons name="print-outline" size={20} color={QuinckleColors.textSecondary} />
-                <View style={{ flex: 1, marginLeft: Spacing.sm }}>
-                  <Text style={styles.deviceName}>{device.name}</Text>
-                  <Text style={styles.deviceAddress}>{device.address}</Text>
-                </View>
-                {isPairing && selectedDevice?.address === device.address
-                  ? <Spinner size="small" color={QuinckleColors.primary} />
-                  : <Ionicons name="chevron-forward" size={16} color={QuinckleColors.textTertiary} />
-                }
-              </TouchableOpacity>
-            ))}
-
-            {!isScanning && (
-              <TouchableOpacity style={styles.rescanBtn} onPress={handleScan} activeOpacity={0.7}>
-                <Ionicons name="refresh-outline" size={15} color={QuinckleColors.primary} />
-                <Text style={styles.rescanText}>Scan again</Text>
-              </TouchableOpacity>
-            )}
-
-            {/* USB / OTG printers — hidden entirely on builds without the
-                native USB bridge (see usbAvailable). */}
-            {usbAvailable && (
+            {registered.length > 0 && (
               <>
-                <View style={styles.netDivider} />
-                <View style={styles.scanHeader}>
-                  <Text style={styles.sectionLabel}>USB PRINTERS</Text>
-                  {isUsbScanning && <Spinner size="small" color={QuinckleColors.primary} />}
-                </View>
-
-                {usbDevices.length === 0 && !isUsbScanning && (
-                  <Text style={styles.emptyText}>
-                    No USB printer detected. Connect it with an OTG cable and make sure it is powered on.
-                  </Text>
-                )}
-
-                {usbDevices.map((device) => (
-                  <TouchableOpacity
-                    key={`${device.vendorId}:${device.productId}`}
-                    style={[
-                      styles.deviceRow,
-                      isPairing
-                        && selectedUsb?.vendorId === device.vendorId
-                        && selectedUsb?.productId === device.productId
-                        && styles.deviceRowLoading,
-                    ]}
-                    onPress={() => handlePairUsb(device)}
-                    disabled={isPairing}
-                    activeOpacity={0.75}
-                  >
-                    <Ionicons name="hardware-chip-outline" size={20} color={QuinckleColors.textSecondary} />
-                    <View style={{ flex: 1, marginLeft: Spacing.sm }}>
-                      <Text style={styles.deviceName}>{device.deviceName}</Text>
-                      <Text style={styles.deviceAddress}>USB · {device.vendorId}:{device.productId}</Text>
-                    </View>
-                    {isPairing
-                      && selectedUsb?.vendorId === device.vendorId
-                      && selectedUsb?.productId === device.productId
-                      ? <Spinner size="small" color={QuinckleColors.primary} />
-                      : <Ionicons name="chevron-forward" size={16} color={QuinckleColors.textTertiary} />
-                    }
-                  </TouchableOpacity>
-                ))}
-
-                {!isUsbScanning && (
-                  <TouchableOpacity style={styles.rescanBtn} onPress={() => void refreshUsbDevices()} activeOpacity={0.7}>
-                    <Ionicons name="refresh-outline" size={15} color={QuinckleColors.primary} />
-                    <Text style={styles.rescanText}>Check for USB printers</Text>
-                  </TouchableOpacity>
-                )}
+                <Text style={styles.sectionLabel}>All printers</Text>
+                <View style={styles.card}>{registered.map((p, i) => printerRow(p, i, true))}</View>
               </>
             )}
-
-            {/* Network / WiFi printer entry */}
-            <View style={styles.netDivider} />
-            {!showNetworkForm ? (
-              <TouchableOpacity style={styles.rescanBtn} onPress={() => setShowNetworkForm(true)} activeOpacity={0.7}>
-                <Ionicons name="wifi-outline" size={15} color={QuinckleColors.primary} />
-                <Text style={styles.rescanText}>Add a network / WiFi printer</Text>
-              </TouchableOpacity>
-            ) : (
-              <View style={styles.netForm}>
-                <Text style={styles.netLabel}>NETWORK PRINTER (LAN / WiFi)</Text>
-                <TextInput
-                  style={styles.netInput}
-                  placeholder="Printer IP (e.g. 192.168.1.50)"
-                  placeholderTextColor={QuinckleColors.textTertiary}
-                  value={networkIp}
-                  onChangeText={setNetworkIp}
-                  keyboardType="numbers-and-punctuation"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                />
-                <TextInput
-                  style={styles.netInput}
-                  placeholder="Port (default 9100)"
-                  placeholderTextColor={QuinckleColors.textTertiary}
-                  value={networkPort}
-                  onChangeText={setNetworkPort}
-                  keyboardType="number-pad"
-                />
-                <TouchableOpacity
-                  style={[styles.netConnectBtn, isPairing && styles.actionBtnDisabled]}
-                  onPress={handlePairNetwork}
-                  disabled={isPairing}
-                  activeOpacity={0.85}
-                >
-                  {isPairing
-                    ? <Spinner size="small" color="#fff" />
-                    : <Ionicons name="print-outline" size={16} color="#fff" />}
-                  <Text style={styles.netConnectText}>Connect network printer</Text>
-                </TouchableOpacity>
-              </View>
-            )}
-          </View>
+            <Text style={styles.sectionLabel}>Bills from this phone</Text>
+            {billOptions}
+            {partnerNote}
+          </>
         )}
       </ScrollView>
 
+      {/* Add a printer: Bluetooth, USB, network — in a sheet, not on the page */}
+      <BottomSheet visible={showScanView} onClose={() => { setShowScanView(false); setShowNetworkForm(false); }} title="Add a printer" maxHeightRatio={0.85}>
+        <View style={styles.sheetBody}>
+          <View style={styles.scanHead}>
+            <Text style={[styles.sectionLabel, styles.scanLabel]}>Bluetooth</Text>
+            {isScanning ? <Spinner size="small" color={QuinckleColors.textSecondary} /> : (
+              <Pressable onPress={handleScan} hitSlop={8} accessibilityRole="button" accessibilityLabel="Scan again">
+                <Text style={styles.linkText}>Scan again</Text>
+              </Pressable>
+            )}
+          </View>
+          <View style={styles.sheetCard}>
+            {devices.length === 0 && (
+              <Text style={styles.emptyText}>{isScanning ? 'Looking for printers nearby…' : 'None found. Switch the printer on and scan again.'}</Text>
+            )}
+            {devices.map((device, i) => {
+              const pairing = isPairing && selectedDevice?.address === device.address;
+              return (
+                <View key={device.address}>
+                  {i > 0 && <View style={styles.dividerIcon} />}
+                  <Pressable style={({ pressed }) => [styles.row, pressed && styles.rowPressed, pairing && styles.busy]} onPress={() => handlePair(device)} disabled={isPairing} accessibilityRole="button">
+                    <Ionicons name="bluetooth" size={20} color={QuinckleColors.textPrimary} />
+                    <View style={styles.rowText}>
+                      <Text style={styles.rowLabel} numberOfLines={1}>{device.name}</Text>
+                      <Text style={styles.rowSub} numberOfLines={1}>{device.address}</Text>
+                    </View>
+                    {pairing ? <Spinner size="small" color={QuinckleColors.primary} /> : <Ionicons name="chevron-forward" size={18} color={QuinckleColors.textMuted} />}
+                  </Pressable>
+                </View>
+              );
+            })}
+          </View>
+
+          {/* USB / OTG printers — hidden on builds without the native USB bridge. */}
+          {usbAvailable && (
+            <>
+              <View style={styles.scanHead}>
+                <Text style={[styles.sectionLabel, styles.scanLabel]}>USB cable</Text>
+                {isUsbScanning ? <Spinner size="small" color={QuinckleColors.textSecondary} /> : (
+                  <Pressable onPress={() => void refreshUsbDevices()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Check USB again">
+                    <Text style={styles.linkText}>Check again</Text>
+                  </Pressable>
+                )}
+              </View>
+              <View style={styles.sheetCard}>
+                {usbDevices.length === 0 && !isUsbScanning && (
+                  <Text style={styles.emptyText}>None found. Connect it with an OTG cable.</Text>
+                )}
+                {usbDevices.map((device, i) => {
+                  const pairing = isPairing && selectedUsb?.vendorId === device.vendorId && selectedUsb?.productId === device.productId;
+                  return (
+                    <View key={`${device.vendorId}:${device.productId}`}>
+                      {i > 0 && <View style={styles.dividerIcon} />}
+                      <Pressable style={({ pressed }) => [styles.row, pressed && styles.rowPressed, pairing && styles.busy]} onPress={() => handlePairUsb(device)} disabled={isPairing} accessibilityRole="button">
+                        <Ionicons name="hardware-chip-outline" size={20} color={QuinckleColors.textPrimary} />
+                        <View style={styles.rowText}>
+                          <Text style={styles.rowLabel} numberOfLines={1}>{device.deviceName}</Text>
+                          <Text style={styles.rowSub} numberOfLines={1}>{device.vendorId}:{device.productId}</Text>
+                        </View>
+                        {pairing ? <Spinner size="small" color={QuinckleColors.primary} /> : <Ionicons name="chevron-forward" size={18} color={QuinckleColors.textMuted} />}
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </View>
+            </>
+          )}
+
+          <Text style={styles.sectionLabel}>Wi-Fi or network</Text>
+          <View style={styles.sheetCard}>
+            {!showNetworkForm ? (
+              <Pressable style={({ pressed }) => [styles.row, pressed && styles.rowPressed]} onPress={() => setShowNetworkForm(true)} accessibilityRole="button">
+                <Ionicons name="wifi-outline" size={20} color={QuinckleColors.textPrimary} />
+                <Text style={[styles.rowLabel, styles.rowText]}>Enter its IP address</Text>
+                <Ionicons name="chevron-forward" size={18} color={QuinckleColors.textMuted} />
+              </Pressable>
+            ) : (
+              <View style={styles.netForm}>
+                <View style={styles.netFields}>
+                  <TextInput
+                    style={[styles.input, styles.inputIp]}
+                    placeholder="192.168.1.50"
+                    placeholderTextColor={QuinckleColors.textMuted}
+                    value={networkIp}
+                    onChangeText={setNetworkIp}
+                    keyboardType="numbers-and-punctuation"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    accessibilityLabel="Printer IP address"
+                  />
+                  <TextInput
+                    style={[styles.input, styles.inputPort]}
+                    placeholder="9100"
+                    placeholderTextColor={QuinckleColors.textMuted}
+                    value={networkPort}
+                    onChangeText={setNetworkPort}
+                    keyboardType="number-pad"
+                    accessibilityLabel="Port"
+                  />
+                </View>
+                <PressScale scaleTo={0.98} style={[styles.mainBtn, isPairing && styles.busy]} onPress={handlePairNetwork} disabled={isPairing} accessibilityRole="button">
+                  {isPairing ? <Spinner size="small" color="#fff" /> : null}
+                  <Text style={styles.mainBtnText}>Connect</Text>
+                </PressScale>
+              </View>
+            )}
+          </View>
+        </View>
+      </BottomSheet>
+
       {/* Toast */}
       {toast && (
-        <View style={[styles.toast, toast.ok ? styles.toastOk : styles.toastErr]}>
-          <Ionicons name={toast.ok ? 'checkmark-circle' : 'alert-circle'} size={16} color="#fff" />
+        <View style={[styles.toast, { bottom: insets.bottom + Spacing.xl }]}>
+          <Ionicons name={toast.ok ? 'checkmark-circle' : 'alert-circle'} size={18} color={toast.ok ? QuinckleColors.success : DANGER} />
           <Text style={styles.toastText}>{toast.message}</Text>
         </View>
       )}
@@ -1109,252 +1042,129 @@ export default function PrinterScreen() {
   );
 }
 
+/** Partner's toggle look: orange track when on. Purely visual; the row is the button. */
+function Toggle({ on }: { on: boolean }) {
+  return (
+    <View style={[styles.toggleTrack, on && styles.toggleTrackOn]}>
+      <View style={[styles.toggleThumb, on && styles.toggleThumbOn]} />
+    </View>
+  );
+}
+
+/** Partner's red for the one destructive row. */
+const DANGER = '#F87171';
+
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  noteRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    marginHorizontal: Spacing.lg,
-    marginTop: Spacing.md,
-    paddingHorizontal: Spacing.xs,
-  },
-  noteText: { flex: 1, fontSize: 12, color: QuinckleColors.textTertiary },
-  printerRow: {
-    paddingVertical: Spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: QuinckleColors.border,
-  },
-  printerHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  printerName: { fontSize: 15, fontWeight: '600', color: QuinckleColors.textPrimary },
-  printerSystem: { fontSize: 12, color: QuinckleColors.textMuted, marginTop: 1 },
-  printerMeta: { fontSize: 12, color: QuinckleColors.textSecondary, marginTop: 2 },
-  printerHost: { fontSize: 12, color: QuinckleColors.textMuted, marginTop: 2 },
-  printerHostMine: {
-    color: QuinckleColors.success,
-  },
-  printerDefault: { fontSize: 12, fontWeight: '600', color: QuinckleColors.primary, marginTop: 2 },
-  printerActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-    marginTop: Spacing.sm,
-  },
-  printerAction: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 6,
-    paddingHorizontal: Spacing.sm,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: QuinckleColors.border,
-  },
-  printerActionText: { fontSize: 12, fontWeight: '600', color: QuinckleColors.textPrimary },
   root: { flex: 1, backgroundColor: QuinckleColors.background },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: QuinckleColors.border,
+    flexDirection: 'row', alignItems: 'center', gap: Spacing.md,
+    paddingHorizontal: Spacing.xl, paddingVertical: Spacing.md,
   },
-  backBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { fontSize: 17, fontWeight: '600', color: QuinckleColors.textPrimary },
+  roundBtn: {
+    width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: QuinckleColors.surface, borderWidth: 0.5, borderColor: QuinckleColors.borderStrong,
+  },
+  headerTitle: { ...Typography.title, color: QuinckleColors.textPrimary, paddingLeft: Spacing.xs, flex: 1 },
+
   scroll: { flex: 1 },
-
+  scrollBody: { paddingHorizontal: Spacing.xl, paddingTop: Spacing.xs },
+  sectionLabel: { ...Typography.label, color: QuinckleColors.textSecondary, marginTop: Spacing.xl, marginBottom: Spacing.sm },
   card: {
-    backgroundColor: QuinckleColors.surface,
-    borderRadius: Radius.lg,
-    marginHorizontal: Spacing.lg,
-    marginTop: Spacing.lg,
-    padding: Spacing.lg,
-    borderWidth: 1,
-    borderColor: QuinckleColors.border,
+    backgroundColor: QuinckleColors.surface, borderRadius: Radius.xl, overflow: 'hidden',
+    borderWidth: 0.5, borderColor: QuinckleColors.border,
   },
-  sectionLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.8,
-    color: QuinckleColors.textTertiary,
-    marginBottom: Spacing.md,
-  },
-  statusRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm },
-  statusDot: { width: 10, height: 10, borderRadius: 5, marginTop: 4 },
-  dotGreen: { backgroundColor: QuinckleColors.success },
-  dotYellow: { backgroundColor: QuinckleColors.warning },
-  dotGrey: { backgroundColor: QuinckleColors.border },
-  statusName: { fontSize: 15, fontWeight: '600', color: QuinckleColors.textPrimary },
-  statusSub: { fontSize: 12, color: QuinckleColors.textSecondary, marginTop: 2 },
-  modeBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    marginTop: Spacing.md,
-    backgroundColor: QuinckleColors.surfaceMuted,
-    borderRadius: Radius.sm,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
-    alignSelf: 'flex-start',
-  },
-  modeBadgeText: { fontSize: 11, color: QuinckleColors.textSecondary },
+  note: { ...Typography.caption, color: QuinckleColors.textTertiary, marginTop: Spacing.md, paddingHorizontal: Spacing.xs },
+  dividerWide: { height: StyleSheet.hairlineWidth, backgroundColor: QuinckleColors.borderSubtle, marginLeft: Spacing.lg + 42 + Spacing.md },
+  dividerIcon: { height: StyleSheet.hairlineWidth, backgroundColor: QuinckleColors.borderSubtle, marginLeft: Spacing.lg + 21 + Spacing.md },
 
-  autoPrintRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: Spacing.md,
-    paddingTop: Spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: QuinckleColors.border,
+  // Printer rows
+  printerRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingHorizontal: Spacing.lg, paddingVertical: 14 },
+  printerIcon: {
+    width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: QuinckleColors.surfaceElevated,
   },
-  autoPrintLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: QuinckleColors.textPrimary,
+  printerDot: {
+    position: 'absolute', right: -1, bottom: -1, width: 12, height: 12, borderRadius: 6,
+    borderWidth: 2.5, borderColor: QuinckleColors.surface,
   },
-  autoPrintSub: {
-    fontSize: 11,
-    color: QuinckleColors.textTertiary,
-    marginTop: 2,
+  printerName: { fontSize: 15, fontWeight: '600', color: QuinckleColors.textPrimary },
+  subOk: { color: QuinckleColors.success },
+  subWarn: { color: QuinckleColors.warning },
+  smallBtn: {
+    height: 34, paddingHorizontal: 14, borderRadius: Radius.pill, justifyContent: 'center',
+    backgroundColor: QuinckleColors.surfaceElevated,
   },
-  toggleTrack: {
-    width: 44,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: QuinckleColors.borderStrong,
-    justifyContent: 'center',
-    paddingHorizontal: 2,
-  },
+  smallBtnText: { fontSize: 13.5, fontWeight: '700', color: QuinckleColors.textPrimary },
+
+  // Rows
+  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingHorizontal: Spacing.lg, minHeight: 52, paddingVertical: 12 },
+  rowPressed: { backgroundColor: QuinckleColors.surfaceElevated },
+  rowText: { flex: 1, minWidth: 0 },
+  rowLabel: { ...Typography.body, color: QuinckleColors.textPrimary },
+  rowSub: { fontSize: 12.5, fontWeight: '500', color: QuinckleColors.textTertiary, marginTop: 2 },
+  linkText: { fontSize: 13.5, fontWeight: '600', color: QuinckleColors.primary },
+  busy: { opacity: 0.6 },
+
+  toggleTrack: { width: 46, height: 28, borderRadius: 14, padding: 3, justifyContent: 'center', backgroundColor: QuinckleColors.surfaceElevated },
   toggleTrackOn: { backgroundColor: QuinckleColors.primary },
-  toggleThumb: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: '#fff',
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 2,
-    elevation: 2,
-  },
+  toggleThumb: { width: 22, height: 22, borderRadius: 11, backgroundColor: '#fff' },
   toggleThumbOn: { alignSelf: 'flex-end' },
-  actionsCard: {
-    backgroundColor: QuinckleColors.surface,
-    borderRadius: Radius.lg,
-    marginHorizontal: Spacing.lg,
-    marginTop: Spacing.md,
-    borderWidth: 1,
-    borderColor: QuinckleColors.border,
-    overflow: 'hidden',
-  },
-  actionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: 14,
-  },
-  actionBtnSecondary: {},
-  actionBtnDisabled: { opacity: 0.5 },
-  actionBtnText: { fontSize: 15, color: QuinckleColors.primary, fontWeight: '500' },
-  actionDivider: { height: 1, backgroundColor: QuinckleColors.border, marginLeft: Spacing.lg },
 
-  pairCta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.sm,
-    backgroundColor: QuinckleColors.primary,
-    borderRadius: Radius.pill,
-    marginHorizontal: Spacing.lg,
-    marginTop: Spacing.lg,
-    paddingVertical: 15,
+  // Buttons
+  mainBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.sm,
+    height: 50, borderRadius: Radius.pill, backgroundColor: QuinckleColors.primary,
   },
-  pairCtaText: { fontSize: 16, fontWeight: '600', color: '#fff' },
+  mainBtnText: { fontSize: 15, fontWeight: '700', color: '#fff' },
+  ghostBtn: {
+    height: 50, paddingHorizontal: Spacing.xl, borderRadius: Radius.pill, justifyContent: 'center',
+    backgroundColor: QuinckleColors.surfaceElevated,
+  },
+  ghostBtnText: { fontSize: 15, fontWeight: '700', color: QuinckleColors.textPrimary },
 
-  scanCard: {
-    backgroundColor: QuinckleColors.surface,
-    borderRadius: Radius.lg,
-    marginHorizontal: Spacing.lg,
-    marginTop: Spacing.md,
-    borderWidth: 1,
-    borderColor: QuinckleColors.border,
-    overflow: 'hidden',
-    paddingVertical: Spacing.sm,
-    paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.md,
-  },
-  scanHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: Spacing.sm },
-  emptyText: { color: QuinckleColors.textSecondary, fontSize: 13, textAlign: 'center', paddingVertical: Spacing.lg },
-  deviceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: Spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: QuinckleColors.border,
-  },
-  deviceRowLoading: { opacity: 0.7 },
-  deviceName: { fontSize: 14, fontWeight: '600', color: QuinckleColors.textPrimary },
-  deviceAddress: { fontSize: 11, color: QuinckleColors.textTertiary, marginTop: 1 },
-  rescanBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    justifyContent: 'center',
-    marginTop: Spacing.md,
-    paddingVertical: Spacing.sm,
-  },
-  rescanText: { fontSize: 13, color: QuinckleColors.primary },
+  // A: empty list
+  empty: { alignItems: 'center', paddingHorizontal: Spacing.xl, paddingVertical: Spacing.xxl },
+  emptyTitle: { ...Typography.bodyStrong, color: QuinckleColors.textPrimary },
+  emptyText: { ...Typography.caption, color: QuinckleColors.textTertiary, textAlign: 'center', padding: Spacing.lg },
+  emptyBtn: { alignSelf: 'stretch', marginTop: Spacing.sm },
 
-  netDivider: { height: 1, backgroundColor: QuinckleColors.border, marginTop: Spacing.sm },
-  netForm: { paddingTop: Spacing.md, gap: Spacing.sm },
-  netLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.8,
-    color: QuinckleColors.textTertiary,
+  // B: this phone card
+  hero: {
+    backgroundColor: QuinckleColors.surface, borderRadius: Radius.xl, padding: Spacing.lg,
+    borderWidth: 0.5, borderColor: QuinckleColors.border,
   },
-  netInput: {
-    backgroundColor: QuinckleColors.surfaceMuted,
-    borderRadius: Radius.sm,
-    borderWidth: 1,
-    borderColor: QuinckleColors.border,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: QuinckleColors.textPrimary,
+  heroLabel: { ...Typography.caption, color: QuinckleColors.textSecondary },
+  heroName: { fontSize: 24, fontWeight: '600', letterSpacing: -0.5, color: QuinckleColors.textPrimary, marginTop: 4 },
+  heroNameOff: { color: QuinckleColors.textSecondary },
+  heroStatus: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 4 },
+  heroDot: { width: 8, height: 8, borderRadius: 4 },
+  heroStatusText: { ...Typography.caption, color: QuinckleColors.textSecondary, marginTop: 2 },
+  heroBtns: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.lg },
+  heroBtnFlex: { flex: 1 },
+  heroSingle: { marginTop: Spacing.lg },
+
+  // Add-a-printer sheet
+  sheetBody: { paddingHorizontal: Spacing.xl, paddingBottom: Spacing.md },
+  sheetCard: { backgroundColor: QuinckleColors.surfaceElevated, borderRadius: Radius.lg, overflow: 'hidden' },
+  scanHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: Spacing.lg, marginBottom: Spacing.sm },
+  scanLabel: { marginTop: 0, marginBottom: 0 },
+  netForm: { padding: Spacing.md, gap: Spacing.md },
+  netFields: { flexDirection: 'row', gap: Spacing.sm },
+  input: {
+    height: 48, borderRadius: Radius.md, paddingHorizontal: Spacing.md,
+    backgroundColor: QuinckleColors.surface, color: QuinckleColors.textPrimary, fontSize: 15,
+    borderWidth: 0.5, borderColor: QuinckleColors.borderStrong,
   },
-  netConnectBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.sm,
-    backgroundColor: QuinckleColors.primary,
-    borderRadius: Radius.pill,
-    paddingVertical: 12,
-    marginTop: 4,
-  },
-  netConnectText: { fontSize: 14, fontWeight: '600', color: '#fff' },
+  inputIp: { flex: 1 },
+  inputPort: { width: 90 },
 
   toast: {
-    position: 'absolute',
-    bottom: 40,
-    left: Spacing.lg,
-    right: Spacing.lg,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    borderRadius: Radius.lg,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
+    position: 'absolute', left: Spacing.xl, right: Spacing.xl,
+    flexDirection: 'row', alignItems: 'center', gap: Spacing.sm,
+    borderRadius: Radius.lg, paddingHorizontal: Spacing.lg, paddingVertical: 12,
+    backgroundColor: QuinckleColors.surfaceElevated, borderWidth: 0.5, borderColor: QuinckleColors.borderStrong,
   },
-  toastOk: { backgroundColor: '#16a34a' },
-  toastErr: { backgroundColor: '#dc2626' },
-  toastText: { color: '#fff', fontSize: 13, fontWeight: '500', flex: 1 },
+  toastText: { ...Typography.caption, color: QuinckleColors.textPrimary, flex: 1 },
 });

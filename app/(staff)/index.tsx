@@ -26,6 +26,9 @@ import { subscribeChannel, watchConnection } from '../../services/realtime';
 import { writeCache, cacheKeys } from '../../services/dataCache';
 import { setTableAreas, loadAreaPick, areaPickerNeeded, useAreaPick } from '../../services/tableAreas';
 import { setFloorActions } from '../../services/floorActions';
+import { MenuSlide, type MenuSlideHandle } from '../../components/ui/MenuSlide';
+import { MorePage } from '../../components/floor/MorePage';
+import { TableSearchBar } from '../../components/floor/TableSearchBar';
 import { AreaPickerButton, AreaPickerSheet, TakeawayAreaSheet, type AreaCounts } from '../../components/floor/AreaPicker';
 import { startTableSession, isTableSessionStarting } from '../../services/tableSessionStart';
 import { startTakeawaySession } from '../../services/takeawaySessionStart';
@@ -259,6 +262,7 @@ export default function StaffDashboard() {
   const myClock = useMyClock();
   const [showAttendance, setShowAttendance] = useState(false);
   const { width: winWidth, isTablet, isWide } = useResponsive();
+  const menuRef = useRef<MenuSlideHandle>(null);
   // A takeaway placed and paid on the order screen comes back here with what
   // happened — shown as a toast, then cleared so a refocus doesn't repeat it.
   const { placedAmount, placedCount, placedLabel } = useLocalSearchParams<{ placedAmount?: string; placedCount?: string; placedLabel?: string }>();
@@ -962,7 +966,6 @@ export default function StaffDashboard() {
   const showAreaPicker = !menuOnly && floorAreaList.length > 0 && areaPickerNeeded();
   const [areaSheetOpen, setAreaSheetOpen] = useState(false);
   const [takeawayAreaAsk, setTakeawayAreaAsk] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   useEffect(() => { if (staffInfo?.restaurantId) void loadAreaPick(staffInfo.restaurantId); }, [staffInfo?.restaurantId]);
   const areaCounts = useMemo<AreaCounts>(() => {
     const out: AreaCounts = { all: { tables: 0, occupied: 0 } };
@@ -2180,115 +2183,51 @@ export default function StaffDashboard() {
     );
   });
 
-  // Search + refresh + select + filter cluster for the Tables tab. On tablet
-  // it sits inline in the top bar beside the burger icon; on phone it keeps
-  // its own row below (not enough width to fit alongside the burger + avatar).
   const tableControls = (
-    <>
-      {searchOpen ? (
-        // Open search takes the whole row; × clears it and brings the row back.
-        <>
-          <View style={[styles.searchBox, isTablet && styles.searchBoxCompact, styles.searchBoxOpen]}>
-            <Ionicons name="search" size={15} color={QuinckleColors.textPrimary} />
-            <TextInput
-              value={searchText}
-              onChangeText={setSearchText}
-              placeholder="Search tables…"
-              placeholderTextColor={QuinckleColors.textTertiary}
-              style={styles.searchInput}
-              autoFocus
-              returnKeyType="search"
-            />
-          </View>
-          <TouchableOpacity style={styles.refreshTableBtn} onPress={() => { setSearchText(''); setSearchOpen(false); }} activeOpacity={0.7} accessibilityLabel="Close search">
-            <Ionicons name="close" size={17} color={QuinckleColors.textPrimary} />
-          </TouchableOpacity>
-        </>
-      ) : (
-      <>
-      <View style={styles.controlsSpacer} />
-      <TouchableOpacity style={styles.refreshTableBtn} onPress={() => setSearchOpen(true)} activeOpacity={0.7} accessibilityLabel="Search tables">
-        <Ionicons name="search" size={16} color={QuinckleColors.textPrimary} />
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        style={styles.refreshTableBtn}
-        onPress={() => { void loadTables(); }}
-        activeOpacity={0.7}
-        disabled={isLoadingTables}
-      >
-        <Ionicons
-          name="refresh"
-          size={16}
-          color={isLoadingTables ? QuinckleColors.textTertiary : QuinckleColors.textPrimary}
-        />
-      </TouchableOpacity>
-
-      {/* Multi-select clear — enter select mode to free several tables at
-          once (end of service). Hidden while no table is occupied. */}
-      {counts.occupied > 0 && (
-        <TouchableOpacity
-          style={[styles.refreshTableBtn, selectMode && styles.selectToggleActive]}
-          onPress={() => { if (selectMode) exitSelectMode(); else setSelectMode(true); }}
-          activeOpacity={0.7}
-        >
-          <Ionicons
-            name={selectMode ? 'close' : 'checkmark-done'}
-            size={16}
-            color={selectMode ? QuinckleColors.primary : QuinckleColors.textPrimary}
-          />
-        </TouchableOpacity>
-      )}
-
-      <TouchableOpacity
-        style={styles.filterDropdown}
-        onPress={() => setFilterVisible(true)}
-        activeOpacity={0.7}
-      >
-        <Ionicons name="filter" size={14} color={QuinckleColors.textPrimary} />
-        <Text style={styles.filterValueText}>
-          {FILTER_CHIPS.find((c) => c.key === activeFilter)?.label}
-        </Text>
-        <Ionicons name="chevron-down" size={13} color={QuinckleColors.textTertiary} />
-      </TouchableOpacity>
-      </>
-      )}
-    </>
+    <TableSearchBar
+      value={searchText}
+      onChangeText={setSearchText}
+      filterLabel={activeFilter === 'all' ? null : FILTER_CHIPS.find((c) => c.key === activeFilter)?.label ?? null}
+      onFilter={() => setFilterVisible(true)}
+      canSelect={counts.occupied > 0}
+      selecting={selectMode}
+      onToggleSelect={() => { if (selectMode) exitSelectMode(); else setSelectMode(true); }}
+    />
   );
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top + Spacing.sm }]}>
+    <MenuSlide
+      ref={menuRef}
+      style={[styles.container, { paddingTop: insets.top + Spacing.sm }]}
+      menu={(close) => <MorePage onClose={close} />}
+    >
       <View style={styles.topBar}>
-        <View style={styles.topBarLeft}>
+        <View style={[styles.topBarLeft, isTablet && styles.topBarLeftWide]}>
           <HomeLogo />
 
-          {/* Tablet: search/refresh/filter live inline beside the logo
-              instead of their own row below — more width to spare here. */}
+          {/* Tablet: the search bar sits beside the logo instead of on its
+              own row below — more width to spare here. */}
           {!menuOnly && activeTab === 'tables' && isTablet && (
             <View style={styles.topBarControls}>{tableControls}</View>
           )}
         </View>
 
-        {/* One toolbar on the right: review, cash, menu. A single container
-            gives every icon the same height and centre line; the menu sits
-            at the edge where people reach for it. */}
         <View style={styles.headerRight}>
           {showAreaPicker && activeTab === 'tables' && (
-            <AreaPickerButton onPress={() => setAreaSheetOpen(true)} counts={areaCounts} />
+            <AreaPickerButton onPress={() => setAreaSheetOpen(true)} />
           )}
           {/* Attendance, the review card and cash collection live in More now;
               ☰ carries a dot while cash requests wait. */}
-          <View style={styles.headerGroup}>
-            <TouchableOpacity
-              style={styles.headerGroupBtn}
-              onPress={() => router.push('/(staff)/more')}
-              activeOpacity={0.6}
-              accessibilityLabel={pendingCashCount > 0 ? `More, ${pendingCashCount} cash requests waiting` : 'More'}
-            >
-              <Ionicons name="menu" size={23} color={QuinckleColors.textPrimary} />
-              {pendingCashCount > 0 && <View style={styles.menuDot} />}
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity
+            style={styles.menuBtn}
+            onPress={() => menuRef.current?.open()}
+            activeOpacity={0.6}
+            accessibilityRole="button"
+            accessibilityLabel={pendingCashCount > 0 ? `More, ${pendingCashCount} cash requests waiting` : 'More'}
+          >
+            <Ionicons name="menu" size={25} color={QuinckleColors.textPrimary} />
+            {pendingCashCount > 0 && <View style={styles.menuDot} />}
+          </TouchableOpacity>
         </View>
       </View>
 
@@ -2296,8 +2235,8 @@ export default function StaffDashboard() {
         <MenuBoard />
       ) : activeTab === 'tables' ? (
         <>
-          {/* Phone: no room beside the burger icon, so search/refresh/filter
-              keep their own row. Tablet renders this cluster inline above. */}
+          {/* Phone: the search bar has its own row. Tablet puts it in the
+              top bar, above. */}
           {!isTablet && (
             <View style={styles.controlsRow}>{tableControls}</View>
           )}
@@ -3055,7 +2994,7 @@ export default function StaffDashboard() {
           <Text style={styles.takeawayQrHint}>Ask the customer to scan this to order takeaway themselves</Text>
         </View>
       </BottomSheet>
-    </View>
+    </MenuSlide>
   );
 }
 
@@ -3118,13 +3057,16 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.lg,
     paddingVertical: Spacing.sm,
   },
+  // Phone: the logo keeps its size and a long area name shortens instead.
   topBarLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.md,
-    flexShrink: 1,
+    gap: Spacing.xl,
+    flexShrink: 0,
   },
+  topBarLeftWide: { flex: 1, flexShrink: 1 },
   topBarControls: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
@@ -3186,27 +3128,6 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
     borderRadius: 10,
-  },
-  headerGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: 42,
-    paddingHorizontal: 2,
-    borderRadius: 14,
-    backgroundColor: QuinckleColors.surface,
-    borderWidth: 1,
-    borderColor: QuinckleColors.border,
-  },
-  headerGroupBtn: {
-    width: 44,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerGroupDivider: {
-    width: StyleSheet.hairlineWidth,
-    height: 18,
-    backgroundColor: QuinckleColors.borderStrong,
   },
   refreshBtn: {
     width: 36,
@@ -3271,45 +3192,15 @@ const styles = StyleSheet.create({
   // Inline in the tablet top bar, next to the burger icon — kept narrow so
   // it doesn't crowd out the avatar/cash icons on the right.
   // Tablet top bar: room to type without squashing the buttons beside it.
-  searchBoxCompact: {
-    flex: 1,
-    minWidth: 200,
-    maxWidth: 360,
-  },
-  searchBoxOpen: { borderColor: 'rgba(255,255,255,0.22)' },
-  controlsSpacer: { flex: 1 },
-  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  menuDot: { position: 'absolute', top: 7, right: 9, width: 8, height: 8, borderRadius: 4, backgroundColor: QuinckleColors.danger, borderWidth: 1.5, borderColor: QuinckleColors.surface },
+  // Plain text and icon, no boxes. The 44 px menu button hangs 10 px into the
+  // margin so its icon lines up with the cards' right edge.
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: Spacing.sm, marginRight: -10, flexShrink: 1 },
+  menuBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  menuDot: { position: 'absolute', top: 9, right: 7, width: 8, height: 8, borderRadius: 4, backgroundColor: QuinckleColors.danger, borderWidth: 1.5, borderColor: QuinckleColors.background },
   searchInput: {
     flex: 1,
     color: QuinckleColors.textPrimary,
     fontSize: 14,
-  },
-  refreshTableBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: Radius.md,
-    backgroundColor: QuinckleColors.surfaceMuted,
-    borderColor: QuinckleColors.border,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  filterDropdown: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: QuinckleColors.surfaceMuted,
-    borderColor: QuinckleColors.border,
-    borderWidth: 1,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    height: 40,
-    gap: 6,
-  },
-  filterValueText: {
-    color: QuinckleColors.textPrimary,
-    fontSize: 13,
-    fontWeight: '600',
   },
 
   modalOverlay: {
@@ -3426,10 +3317,6 @@ const styles = StyleSheet.create({
     top: 6,
     right: 6,
     zIndex: 2,
-  },
-  selectToggleActive: {
-    backgroundColor: QuinckleColors.primarySoft,
-    borderColor: QuinckleColors.primarySoftBorder,
   },
   selectBar: {
     position: 'absolute',

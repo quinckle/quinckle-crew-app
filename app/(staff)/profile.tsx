@@ -201,7 +201,7 @@ export default function StaffProfile() {
         />
 
                 {/* Module rows and app utilities moved to the Menu screen
-            (app/(staff)/more.tsx). Profile is identity only, per plan §5 —
+            (components/floor/MorePage.tsx). Profile is identity only, per plan §5 —
             keeping launchers in two places meant filtering one and not the
             other just relocated the modules instead of hiding them. */}
 

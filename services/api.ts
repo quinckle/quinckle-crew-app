@@ -639,6 +639,12 @@ export interface LedgerSession {
   grandTotal: number;
   balanceDue?: number;
   pgGatewayAmount?: number;
+  /** Captured money per method on this bill (the ledger sends these). */
+  cashAmount?: number;
+  upiDirectAmount?: number;
+  cardAmount?: number;
+  /** Crew who marked each method paid: CASH, UPI_DIRECT, CARD, OTHER:<id>. */
+  markedPaidBy?: Record<string, string[]>;
   quincklesCut: number;
   commissionRate?: number;
   paymentMethodsUsed?: string[];

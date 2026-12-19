@@ -32,15 +32,13 @@ function labelFor(pick: AreaPick, areas: FloorArea[]): { name: string; color: st
 }
 
 /** The header button. */
-export function AreaPickerButton({ onPress, counts }: { onPress: () => void; counts: AreaCounts }) {
+export function AreaPickerButton({ onPress }: { onPress: () => void }) {
   const { pick, areas } = useAreaPick();
   const { name, color } = labelFor(pick, areas);
-  const n = counts[pick]?.tables;
   return (
     <TouchableOpacity style={styles.button} onPress={onPress} activeOpacity={0.7} accessibilityLabel={`Showing ${name}. Change area`}>
-      {pick === 'all' ? <Ionicons name="layers-outline" size={15} color={QuinckleColors.textPrimary} /> : <Dot color={color} />}
+      {pick !== 'all' && <Dot color={color} />}
       <Text style={styles.buttonText} numberOfLines={1}>{name}</Text>
-      {typeof n === 'number' && <Text style={styles.buttonCount}>{n}</Text>}
       <Ionicons name="chevron-down" size={13} color={QuinckleColors.textTertiary} />
     </TouchableOpacity>
   );
@@ -111,11 +109,9 @@ export function TakeawayAreaSheet({ visible, onClose, onPick }: {
 
 const styles = StyleSheet.create({
   button: {
-    flexDirection: 'row', alignItems: 'center', gap: 7, height: 42, paddingHorizontal: 12, maxWidth: 190,
-    borderRadius: 14, backgroundColor: QuinckleColors.surface, borderWidth: 1, borderColor: QuinckleColors.border,
+    flexDirection: 'row', alignItems: 'center', gap: 7, height: 44, paddingHorizontal: 8, maxWidth: 190, flexShrink: 1,
   },
-  buttonText: { color: QuinckleColors.textPrimary, fontSize: 13.5, fontWeight: '600', flexShrink: 1 },
-  buttonCount: { color: QuinckleColors.textTertiary, fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  buttonText: { color: QuinckleColors.textPrimary, fontSize: 15, fontWeight: '600', flexShrink: 1 },
   body: { paddingHorizontal: Spacing.xl, paddingBottom: Spacing.md, gap: 4 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: Spacing.md, borderRadius: Radius.md },
   rowOn: { backgroundColor: QuinckleColors.surfaceMutedHover },
