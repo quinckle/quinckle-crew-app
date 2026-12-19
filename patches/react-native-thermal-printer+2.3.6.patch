@@ -1,11 +1,162 @@
+diff --git a/node_modules/react-native-thermal-printer/android/src/main/java/com/reactnativethermalprinter/PrintLane.java b/node_modules/react-native-thermal-printer/android/src/main/java/com/reactnativethermalprinter/PrintLane.java
+new file mode 100644
+index 0000000..267c00d
+--- /dev/null
++++ b/node_modules/react-native-thermal-printer/android/src/main/java/com/reactnativethermalprinter/PrintLane.java
+@@ -0,0 +1,144 @@
++package com.reactnativethermalprinter;
++
++import java.util.ArrayDeque;
++import java.util.HashMap;
++import java.util.Map;
++import java.util.concurrent.Executors;
++import java.util.concurrent.ScheduledExecutorService;
++import java.util.concurrent.ScheduledFuture;
++import java.util.concurrent.TimeUnit;
++
++/**
++ * One queue per printer, each job on its own thread with a deadline.
++ *
++ * Printing used to run on React Native's shared native-modules thread. A printer
++ * that stopped accepting data blocked that thread for good, and with it storage,
++ * network and animations: the whole app froze, and reopening it did not help
++ * because the process (kept alive by the print service) was still blocked.
++ *
++ * Here a job that misses its deadline is reported as failed, told to close its
++ * connection, and left behind; the next job for that printer gets a new thread.
++ * Lanes are static so an app reload can't start a second print on top of one
++ * that is still running.
++ *
++ * No Android imports, so this can be tested on a plain JVM.
++ */
++final class PrintLane {
++  interface Job {
++    /** Do the print. Runs on its own thread; may block. */
++    void run() throws Exception;
++    /** Unblock run() if possible. Called from another thread after the deadline. */
++    void abort();
++    /** Called exactly once. error is null when the print went through. */
++    void finished(Throwable error);
++  }
++
++  static final class TimeoutError extends Exception {
++    TimeoutError() {
++      super("Printer stopped responding");
++    }
++  }
++
++  private static final class Entry {
++    final Job job;
++    final long deadlineMs;
++    boolean settled;
++    Thread worker;
++    ScheduledFuture<?> timer;
++
++    Entry(Job job, long deadlineMs) {
++      this.job = job;
++      this.deadlineMs = deadlineMs;
++    }
++  }
++
++  private static final Map<String, PrintLane> LANES = new HashMap<>();
++  private static final ScheduledExecutorService TIMER = Executors.newSingleThreadScheduledExecutor(r -> daemon(r, "print-deadline"));
++
++  private final String name;
++  private final ArrayDeque<Entry> waiting = new ArrayDeque<>();
++  private Entry current;
++
++  private PrintLane(String name) {
++    this.name = name;
++  }
++
++  static PrintLane of(String name) {
++    synchronized (LANES) {
++      PrintLane lane = LANES.get(name);
++      if (lane == null) {
++        lane = new PrintLane(name);
++        LANES.put(name, lane);
++      }
++      return lane;
++    }
++  }
++
++  /** The deadline counts from when the job starts, not while it waits its turn. */
++  synchronized void submit(Job job, long deadlineMs) {
++    waiting.add(new Entry(job, deadlineMs));
++    startNext();
++  }
++
++  private synchronized void startNext() {
++    if (current != null) {
++      return;
++    }
++    final Entry entry = waiting.poll();
++    if (entry == null) {
++      return;
++    }
++    current = entry;
++    entry.worker = daemon(() -> {
++      Throwable error = null;
++      try {
++        entry.job.run();
++      } catch (Throwable t) {
++        error = t;
++      }
++      settle(entry, error);
++    }, "print-" + name);
++    entry.timer = TIMER.schedule(() -> expire(entry), entry.deadlineMs, TimeUnit.MILLISECONDS);
++    entry.worker.start();
++  }
++
++  private void expire(final Entry entry) {
++    if (!settle(entry, new TimeoutError())) {
++      return;
++    }
++    // Closing a wedged connection can itself block, so never on the timer thread.
++    daemon(() -> {
++      try {
++        entry.job.abort();
++      } catch (Throwable ignored) {
++        // Nothing more to do: the job is already reported as failed.
++      }
++      entry.worker.interrupt();
++    }, "print-abort-" + name).start();
++  }
++
++  /** Returns false when the other side (worker or deadline) got there first. */
++  private boolean settle(Entry entry, Throwable error) {
++    synchronized (this) {
++      if (entry.settled) {
++        return false;
++      }
++      entry.settled = true;
++      entry.timer.cancel(false);
++      current = null;
++    }
++    try {
++      entry.job.finished(error);
++    } catch (Throwable ignored) {
++      // A listener that throws must not stop the queue.
++    }
++    startNext();
++    return true;
++  }
++
++  private static Thread daemon(Runnable r, String name) {
++    Thread t = new Thread(r, name);
++    t.setDaemon(true);
++    return t;
++  }
++}
 diff --git a/node_modules/react-native-thermal-printer/android/src/main/java/com/reactnativethermalprinter/ThermalPrinterModule.java b/node_modules/react-native-thermal-printer/android/src/main/java/com/reactnativethermalprinter/ThermalPrinterModule.java
-index 335a6d6..c33f329 100644
+index 335a6d6..7972009 100644
 --- a/node_modules/react-native-thermal-printer/android/src/main/java/com/reactnativethermalprinter/ThermalPrinterModule.java
 +++ b/node_modules/react-native-thermal-printer/android/src/main/java/com/reactnativethermalprinter/ThermalPrinterModule.java
-@@ -1,8 +1,15 @@
+@@ -1,8 +1,16 @@
  package com.reactnativethermalprinter;
  
  import android.Manifest;
++import android.app.Activity;
 +import android.app.PendingIntent;
 +import android.content.BroadcastReceiver;
 +import android.content.Context;
@@ -18,7 +169,12 @@ index 335a6d6..c33f329 100644
  
  import androidx.annotation.NonNull;
  import androidx.core.app.ActivityCompat;
-@@ -32,6 +39,8 @@ import android.bluetooth.BluetoothDevice;
+@@ -29,9 +37,13 @@ import java.util.regex.Pattern;
+ 
+ import android.bluetooth.BluetoothAdapter;
+ import android.bluetooth.BluetoothDevice;
++import android.os.Handler;
++import android.os.Looper;
  import android.text.TextUtils;
  
  import com.dantsu.escposprinter.connection.bluetooth.BluetoothConnection;
@@ -27,19 +183,158 @@ index 335a6d6..c33f329 100644
  
  import com.facebook.react.bridge.WritableArray;
  import com.facebook.react.bridge.WritableMap;
-@@ -49,6 +58,8 @@ import java.util.Set;
+@@ -41,16 +53,24 @@ import com.facebook.react.bridge.WritableNativeMap;
+ import org.json.JSONException;
+ import org.json.JSONObject;
+ 
+-import java.util.ArrayList;
+ import java.util.Iterator;
+ import java.util.Set;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicBoolean;
+ 
+ @ReactModule(name = ThermalPrinterModule.NAME)
  public class ThermalPrinterModule extends ReactContextBaseJavaModule {
    private static final String LOG_TAG = "RN_Thermal_Printer";
    public static final String NAME = "ThermalPrinterModule";
+-  private Promise jsPromise;
+-  private ArrayList<BluetoothConnection> btDevicesList = new ArrayList();
 +  /** Private broadcast action used to receive the per-device USB access grant. */
 +  private static final String ACTION_USB_PERMISSION = "com.reactnativethermalprinter.USB_PERMISSION";
-   private Promise jsPromise;
-   private ArrayList<BluetoothConnection> btDevicesList = new ArrayList();
++  /** Longest one print may take, on top of the time its own paper feed needs. */
++  private static final long PRINT_DEADLINE_MS = 20000;
++  /** Longest wait for a network printer to answer. The caller's value is used when shorter. */
++  private static final int TCP_CONNECT_MS = 8000;
++  /** How long the USB permission dialog may stay unanswered. */
++  private static final long USB_PERMISSION_MS = 60000;
++  private final Handler mainHandler = new Handler(Looper.getMainLooper());
  
-@@ -154,6 +165,129 @@ public class ThermalPrinterModule extends ReactContextBaseJavaModule {
-     }
+   public ThermalPrinterModule(ReactApplicationContext reactContext) {
+     super(reactContext);
+@@ -74,94 +94,211 @@ public class ThermalPrinterModule extends ReactContextBaseJavaModule {
+ //        Float -> ?number
+ //        float -> number
+ //
+-    this.jsPromise = promise;
+-    try {
+-      TcpConnection connection = new TcpConnection(ipAddress, (int) port, (int) timeout);
+-      this.printIt(connection, payload, autoCut, openCashbox, mmFeedPaper, printerDpi, printerWidthMM, printerNbrCharactersPerLine);
+-    } catch (Exception e) {
+-      this.jsPromise.reject("Connection Error", e.getMessage());
+-    }
++    final int connectMs = timeout > 0 ? (int) Math.min(timeout, TCP_CONNECT_MS) : TCP_CONNECT_MS;
++    this.enqueue("tcp-" + ipAddress + ":" + (int) port, new TcpConnection(ipAddress, (int) port, connectMs), payload, autoCut, openCashbox, mmFeedPaper, printerDpi, printerWidthMM, printerNbrCharactersPerLine, promise);
    }
  
+   @ReactMethod
+   public void printBluetooth(String macAddress, String payload, boolean autoCut, boolean openCashbox, double mmFeedPaper, double printerDpi, double printerWidthMM, double printerNbrCharactersPerLine, Promise promise) {
+-    this.jsPromise = promise;
++    if (!ensureBluetoothPermission()) {
++      promise.reject("Permission Denied", "Bluetooth permission is needed to print");
++      return;
++    }
+     BluetoothConnection btPrinter;
+-
+-    if (TextUtils.isEmpty(macAddress)) {
+-      btPrinter = BluetoothPrintersConnections.selectFirstPaired();
+-    } else {
+-      btPrinter = getBluetoothConnectionWithMacAddress(macAddress);
++    try {
++      btPrinter = TextUtils.isEmpty(macAddress) ? BluetoothPrintersConnections.selectFirstPaired() : findPairedPrinter(macAddress);
++    } catch (Exception e) {
++      promise.reject("Connection Error", e.getMessage());
++      return;
+     }
+-
+     if (btPrinter == null) {
+-      this.jsPromise.reject("Connection Error", "Bluetooth Device Not Found");
+-    }
+-
+-    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S && ContextCompat.checkSelfPermission(getCurrentActivity(), Manifest.permission.BLUETOOTH) != PackageManager.PERMISSION_GRANTED) {
+-      ActivityCompat.requestPermissions(getCurrentActivity(), new String[]{Manifest.permission.BLUETOOTH}, 1);
+-    } else if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S && ContextCompat.checkSelfPermission(getCurrentActivity(), Manifest.permission.BLUETOOTH_ADMIN) != PackageManager.PERMISSION_GRANTED) {
+-      ActivityCompat.requestPermissions(getCurrentActivity(), new String[]{Manifest.permission.BLUETOOTH_ADMIN}, 1);
+-    } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && ContextCompat.checkSelfPermission(getCurrentActivity(), Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+-      ActivityCompat.requestPermissions(getCurrentActivity(), new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 1);
+-    } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && ContextCompat.checkSelfPermission(getCurrentActivity(), Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
+-      ActivityCompat.requestPermissions(getCurrentActivity(), new String[]{Manifest.permission.BLUETOOTH_SCAN}, 1);
+-    } else {
+-      try {
+-        this.printIt(btPrinter.connect(), payload, autoCut, openCashbox, mmFeedPaper, printerDpi, printerWidthMM, printerNbrCharactersPerLine);
+-      } catch (Exception e) {
+-        this.jsPromise.reject("Connection Error", e.getMessage());
++      promise.reject("Connection Error", "Bluetooth Device Not Found");
++      return;
++    }
++    // One lane for all Bluetooth printers: the phone has one radio, and cheap
++    // ones fail when two connections open at the same moment.
++    this.enqueue("bluetooth", btPrinter, payload, autoCut, openCashbox, mmFeedPaper, printerDpi, printerWidthMM, printerNbrCharactersPerLine, promise);
++  }
++
++  /** Asks for the permission and returns false when it is missing. Works with no screen open. */
++  private boolean ensureBluetoothPermission() {
++    String[] needed = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
++      ? new String[]{Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN}
++      : new String[]{Manifest.permission.BLUETOOTH, Manifest.permission.BLUETOOTH_ADMIN};
++    for (String permission : needed) {
++      if (ContextCompat.checkSelfPermission(getReactApplicationContext(), permission) != PackageManager.PERMISSION_GRANTED) {
++        Activity activity = getCurrentActivity();
++        if (activity != null) {
++          ActivityCompat.requestPermissions(activity, needed, 1);
++        }
++        return false;
+       }
+     }
++    return true;
+   }
+ 
+   @ReactMethod
+   public void getBluetoothDeviceList(Promise promise) {
+-    this.jsPromise = promise;
+-    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S && ContextCompat.checkSelfPermission(getCurrentActivity(), Manifest.permission.BLUETOOTH) != PackageManager.PERMISSION_GRANTED) {
+-      ActivityCompat.requestPermissions(getCurrentActivity(), new String[]{Manifest.permission.BLUETOOTH}, 1);
+-    } else if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S && ContextCompat.checkSelfPermission(getCurrentActivity(), Manifest.permission.BLUETOOTH_ADMIN) != PackageManager.PERMISSION_GRANTED) {
+-      ActivityCompat.requestPermissions(getCurrentActivity(), new String[]{Manifest.permission.BLUETOOTH_ADMIN}, 1);
+-    } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && ContextCompat.checkSelfPermission(getCurrentActivity(), Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+-      ActivityCompat.requestPermissions(getCurrentActivity(), new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 1);
+-    } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && ContextCompat.checkSelfPermission(getCurrentActivity(), Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
+-      ActivityCompat.requestPermissions(getCurrentActivity(), new String[]{Manifest.permission.BLUETOOTH_SCAN}, 1);
+-    } else {
+-      try {
+-        Set<BluetoothDevice> pairedDevices = BluetoothAdapter.getDefaultAdapter().getBondedDevices();
+-        WritableArray rnArray = new WritableNativeArray();
+-        if (pairedDevices.size() > 0) {
+-          int index = 0;
+-          for (BluetoothDevice device : pairedDevices) {
+-            btDevicesList.add(new BluetoothConnection(device));
+-            JSONObject jsonObj = new JSONObject();
+-
+-            String deviceName = device.getName();
+-            String macAddress = device.getAddress();
+-
+-            jsonObj.put("deviceName", deviceName);
+-            jsonObj.put("macAddress", macAddress);
+-            WritableMap wmap = convertJsonToMap(jsonObj);
+-            rnArray.pushMap(wmap);
++    if (!ensureBluetoothPermission()) {
++      promise.reject("Permission Denied", "Bluetooth permission is needed to find printers");
++      return;
++    }
++    try {
++      Set<BluetoothDevice> pairedDevices = BluetoothAdapter.getDefaultAdapter().getBondedDevices();
++      WritableArray rnArray = new WritableNativeArray();
++      for (BluetoothDevice device : pairedDevices) {
++        JSONObject jsonObj = new JSONObject();
++        jsonObj.put("deviceName", device.getName());
++        jsonObj.put("macAddress", device.getAddress());
++        rnArray.pushMap(convertJsonToMap(jsonObj));
++      }
++      promise.resolve(rnArray);
++    } catch (Exception e) {
++      promise.reject("Bluetooth Error", e.getMessage());
++    }
++  }
++
 +  /**
 +   * List the ESC/POS printers currently attached over USB (OTG).
 +   *
@@ -59,7 +354,7 @@ index 335a6d6..c33f329 100644
 +          String deviceName = device.getProductName();
 +          if (TextUtils.isEmpty(deviceName)) {
 +            deviceName = device.getDeviceName();
-+          }
+           }
 +          map.putString("deviceName", deviceName);
 +          map.putInt("vendorId", device.getVendorId());
 +          map.putInt("productId", device.getProductId());
@@ -98,11 +393,12 @@ index 335a6d6..c33f329 100644
 +    }
 +
 +    if (usbManager.hasPermission(device)) {
-+      this.jsPromise = promise;
-+      this.printOverUsb(usbManager, device, payload, autoCut, openCashbox, mmFeedPaper, printerDpi, printerWidthMM, printerNbrCharactersPerLine);
++      this.printOverUsb(usbManager, device, payload, autoCut, openCashbox, mmFeedPaper, printerDpi, printerWidthMM, printerNbrCharactersPerLine, promise);
 +      return;
 +    }
 +
++    // Whichever comes first, the answer or the time limit, takes the print.
++    final AtomicBoolean answered = new AtomicBoolean(false);
 +    final BroadcastReceiver receiver = new BroadcastReceiver() {
 +      @Override
 +      public void onReceive(Context ctx, Intent intent) {
@@ -114,14 +410,19 @@ index 335a6d6..c33f329 100644
 +        } catch (Exception ignored) {
 +          // Already unregistered — nothing to undo.
 +        }
-+
++        if (!answered.compareAndSet(false, true)) {
++          return;
+         }
+-        jsPromise.resolve(rnArray);
+ 
 +        if (!intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
 +          promise.reject("Permission Denied", "USB access was denied for this printer");
 +          return;
 +        }
-+
-+        ThermalPrinterModule.this.jsPromise = promise;
-+        ThermalPrinterModule.this.printOverUsb(usbManager, device, payload, autoCut, openCashbox, mmFeedPaper, printerDpi, printerWidthMM, printerNbrCharactersPerLine);
+ 
+-      } catch (Exception e) {
+-        this.jsPromise.reject("Bluetooth Error", e.getMessage());
++        ThermalPrinterModule.this.printOverUsb(usbManager, device, payload, autoCut, openCashbox, mmFeedPaper, printerDpi, printerWidthMM, printerNbrCharactersPerLine, promise);
 +      }
 +    };
 +
@@ -134,6 +435,18 @@ index 335a6d6..c33f329 100644
 +      : 0;
 +    Intent intent = new Intent(ACTION_USB_PERMISSION).setPackage(context.getPackageName());
 +    usbManager.requestPermission(device, PendingIntent.getBroadcast(context, 0, intent, flags));
++
++    mainHandler.postDelayed(() -> {
++      if (!answered.compareAndSet(false, true)) {
++        return;
++      }
++      try {
++        context.unregisterReceiver(receiver);
++      } catch (Exception ignored) {
++        // Already unregistered — nothing to undo.
++      }
++      promise.reject("Permission Denied", "Nobody allowed USB access for this printer");
++    }, USB_PERMISSION_MS);
 +  }
 +
 +  private UsbDevice findUsbPrinter(Context context, int vendorId, int productId) {
@@ -149,20 +462,307 @@ index 335a6d6..c33f329 100644
 +      }
 +      if (device.getVendorId() == vendorId && device.getProductId() == productId) {
 +        return device;
-+      }
-+    }
+       }
+     }
 +    return null;
 +  }
 +
-+  private void printOverUsb(UsbManager usbManager, UsbDevice device, String payload, boolean autoCut, boolean openCashbox, double mmFeedPaper, double printerDpi, double printerWidthMM, double printerNbrCharactersPerLine) {
-+    try {
-+      UsbConnection connection = new UsbConnection(usbManager, device);
-+      this.printIt(connection.connect(), payload, autoCut, openCashbox, mmFeedPaper, printerDpi, printerWidthMM, printerNbrCharactersPerLine);
-+    } catch (Exception e) {
-+      this.jsPromise.reject("Connection Error", e.getMessage());
-+    }
-+  }
-+
++  private void printOverUsb(UsbManager usbManager, UsbDevice device, String payload, boolean autoCut, boolean openCashbox, double mmFeedPaper, double printerDpi, double printerWidthMM, double printerNbrCharactersPerLine, Promise promise) {
++    this.enqueue("usb-" + device.getVendorId() + ":" + device.getProductId(), new TimedUsbConnection(usbManager, device), payload, autoCut, openCashbox, mmFeedPaper, printerDpi, printerWidthMM, printerNbrCharactersPerLine, promise);
+   }
+ 
    private Bitmap getBitmapFromUrl(String url) {
      try {
        Bitmap bitmap = Glide
+-        .with(getCurrentActivity())
++        .with(getReactApplicationContext())
+         .asBitmap()
+         .load(url)
+         .submit()
+-        .get();
++        .get(5, TimeUnit.SECONDS);
+       return bitmap;
+     } catch (Exception e) {
+       e.printStackTrace();
+@@ -169,10 +306,6 @@ public class ThermalPrinterModule extends ReactContextBaseJavaModule {
+     }
+   }
+ 
+-  /**
+-   * Synchronous printing
+-   */
+-
+   private String preprocessImgTag(EscPosPrinter printer, String text) {
+ 
+     Pattern p = Pattern.compile("(?<=\\<img\\>)(.*)(?=\\<\\/img\\>)");
+@@ -187,38 +320,90 @@ public class ThermalPrinterModule extends ReactContextBaseJavaModule {
+     return sb.toString();
+   }
+ 
+-  private void printIt(DeviceConnection printerConnection, String payload, boolean autoCut, boolean openCashbox, double mmFeedPaper, double printerDpi, double printerWidthMM, double printerNbrCharactersPerLine) {
+-    try {
+-      EscPosPrinter printer = new EscPosPrinter(printerConnection, (int) printerDpi, (float) printerWidthMM, (int) printerNbrCharactersPerLine);
+-      String processedPayload = preprocessImgTag(printer, payload);
++  /**
++   * Print on this printer's own lane. Never blocks the calling thread, and the
++   * promise always settles: see PrintLane.
++   */
++  private void enqueue(String lane, final DeviceConnection connection, final String payload, final boolean autoCut, final boolean openCashbox, final double mmFeedPaper, final double printerDpi, final double printerWidthMM, final double printerNbrCharactersPerLine, final Promise promise) {
++    // DantSu sleeps about 1 ms per dot of end feed so the printer can drain its
++    // buffer before the connection closes. A long bill must not use up its
++    // deadline on that.
++    long feedWaitMs = (long) (mmFeedPaper * printerDpi / 25.4);
++
++    PrintLane.of(lane).submit(new PrintLane.Job() {
++      private volatile boolean aborted;
++
++      @Override
++      public void run() throws Exception {
++        try {
++          connection.connect();
++          EscPosPrinter printer = new EscPosPrinter(connection, (int) printerDpi, (float) printerWidthMM, (int) printerNbrCharactersPerLine);
++          String processedPayload = preprocessImgTag(printer, payload);
++          // Already reported as failed: staff may have reprinted it by now.
++          if (aborted) {
++            return;
++          }
++          if (openCashbox) {
++            printer.printFormattedTextAndOpenCashBox(processedPayload, (float) mmFeedPaper);
++          } else if (autoCut) {
++            printer.printFormattedTextAndCut(processedPayload, (float) mmFeedPaper);
++          } else {
++            printer.printFormattedText(processedPayload, (float) mmFeedPaper);
++          }
++        } finally {
++          connection.disconnect();
++        }
++      }
+ 
+-      if (openCashbox) {
+-        printer.printFormattedTextAndOpenCashBox(processedPayload, (float) mmFeedPaper);
+-      } else if (autoCut) {
+-        printer.printFormattedTextAndCut(processedPayload, (float) mmFeedPaper);
+-      } else {
+-        printer.printFormattedText(processedPayload, (float) mmFeedPaper);
++      @Override
++      public void abort() {
++        aborted = true;
++        if (connection instanceof TimedUsbConnection) {
++          // Its writes time out by themselves; the worker then closes it.
++          ((TimedUsbConnection) connection).abort();
++        } else {
++          // Closing the socket is what wakes a blocked connect or write.
++          connection.disconnect();
++        }
+       }
+ 
+-      printer.disconnectPrinter();
+-      this.jsPromise.resolve(true);
+-    } catch (EscPosConnectionException e) {
+-      this.jsPromise.reject("Broken connection", e.getMessage());
+-    } catch (EscPosParserException e) {
+-      this.jsPromise.reject("Invalid formatted text", e.getMessage());
+-    } catch (EscPosEncodingException e) {
+-      this.jsPromise.reject("Bad selected encoding", e.getMessage());
+-    } catch (EscPosBarcodeException e) {
+-      this.jsPromise.reject("Invalid barcode", e.getMessage());
+-    } catch (Exception e) {
+-      this.jsPromise.reject("ERROR", e.getMessage());
++      @Override
++      public void finished(Throwable error) {
++        if (error == null) {
++          promise.resolve(true);
++        } else {
++          promise.reject(errorCode(error), error.getMessage(), error);
++        }
++      }
++    }, PRINT_DEADLINE_MS + feedWaitMs);
++  }
++
++  /** The codes services/printer.ts reads. The first two mean "the printer, not the ticket". */
++  private static String errorCode(Throwable error) {
++    if (error instanceof PrintLane.TimeoutError) {
++      return "PRINT_TIMEOUT";
++    } else if (error instanceof EscPosConnectionException) {
++      return "Broken connection";
++    } else if (error instanceof EscPosParserException) {
++      return "Invalid formatted text";
++    } else if (error instanceof EscPosEncodingException) {
++      return "Bad selected encoding";
++    } else if (error instanceof EscPosBarcodeException) {
++      return "Invalid barcode";
+     }
++    return "ERROR";
+   }
+ 
+-  private BluetoothConnection getBluetoothConnectionWithMacAddress(String macAddress) {
+-    for (BluetoothConnection device : btDevicesList) {
+-      if (device.getDevice().getAddress().contentEquals(macAddress))
+-        return device;
++  /** A fresh connection every time, so a failed print can't leave a dead socket for the next. */
++  private static BluetoothConnection findPairedPrinter(String macAddress) {
++    BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
++    if (adapter == null) {
++      return null;
++    }
++    for (BluetoothDevice device : adapter.getBondedDevices()) {
++      if (device.getAddress().equalsIgnoreCase(macAddress)) {
++        return new BluetoothConnection(device);
++      }
+     }
+     return null;
+   }
+diff --git a/node_modules/react-native-thermal-printer/android/src/main/java/com/reactnativethermalprinter/TimedUsbConnection.java b/node_modules/react-native-thermal-printer/android/src/main/java/com/reactnativethermalprinter/TimedUsbConnection.java
+new file mode 100644
+index 0000000..2a93e03
+--- /dev/null
++++ b/node_modules/react-native-thermal-printer/android/src/main/java/com/reactnativethermalprinter/TimedUsbConnection.java
+@@ -0,0 +1,148 @@
++package com.reactnativethermalprinter;
++
++import android.hardware.usb.UsbConstants;
++import android.hardware.usb.UsbDevice;
++import android.hardware.usb.UsbDeviceConnection;
++import android.hardware.usb.UsbEndpoint;
++import android.hardware.usb.UsbInterface;
++import android.hardware.usb.UsbManager;
++
++import com.dantsu.escposprinter.connection.DeviceConnection;
++import com.dantsu.escposprinter.exceptions.EscPosConnectionException;
++
++import java.io.IOException;
++import java.io.OutputStream;
++
++/**
++ * DantSu's UsbConnection waits on UsbDeviceConnection.requestWait() with no time
++ * limit, so a printer that is out of paper, jammed or switched off mid-print
++ * blocks its thread for ever. This one sends with bulkTransfer(), which the
++ * kernel itself gives up on after CHUNK_TIMEOUT_MS.
++ */
++final class TimedUsbConnection extends DeviceConnection {
++  /** Small enough to print well inside the timeout; a multiple of every USB packet size. */
++  private static final int CHUNK_BYTES = 512;
++  private static final int CHUNK_TIMEOUT_MS = 8000;
++
++  private final UsbManager usbManager;
++  private final UsbDevice device;
++  private volatile boolean aborted;
++
++  TimedUsbConnection(UsbManager usbManager, UsbDevice device) {
++    this.usbManager = usbManager;
++    this.device = device;
++  }
++
++  /** Stop before the next chunk. The worker closes the device itself. */
++  void abort() {
++    aborted = true;
++  }
++
++  @Override
++  public TimedUsbConnection connect() throws EscPosConnectionException {
++    if (isConnected()) {
++      return this;
++    }
++    UsbInterface printerInterface = null;
++    UsbEndpoint out = null;
++    // The printer interface first; some cheap printers only expose a vendor one.
++    for (int pass = 0; pass < 2 && out == null; pass++) {
++      for (int i = 0; i < device.getInterfaceCount() && out == null; i++) {
++        UsbInterface candidate = device.getInterface(i);
++        if (pass == 0 && candidate.getInterfaceClass() != UsbConstants.USB_CLASS_PRINTER) {
++          continue;
++        }
++        for (int e = 0; e < candidate.getEndpointCount(); e++) {
++          UsbEndpoint endpoint = candidate.getEndpoint(e);
++          if (endpoint.getType() == UsbConstants.USB_ENDPOINT_XFER_BULK && endpoint.getDirection() == UsbConstants.USB_DIR_OUT) {
++            printerInterface = candidate;
++            out = endpoint;
++            break;
++          }
++        }
++      }
++    }
++    if (out == null) {
++      throw new EscPosConnectionException("Unable to find the USB printer's data port.");
++    }
++    UsbDeviceConnection usb = usbManager.openDevice(device);
++    if (usb == null) {
++      throw new EscPosConnectionException("Unable to open the USB printer.");
++    }
++    if (!usb.claimInterface(printerInterface, true)) {
++      usb.close();
++      throw new EscPosConnectionException("The USB printer is in use by another app.");
++    }
++    this.outputStream = new TimedUsbStream(usb, printerInterface, out);
++    this.data = new byte[0];
++    return this;
++  }
++
++  /** Like DantSu's USB connection, no extra wait: the transfer returns once the printer has the bytes. */
++  @Override
++  public void send(int addWaitingTime) throws EscPosConnectionException {
++    if (!isConnected()) {
++      throw new EscPosConnectionException("Unable to send data to the USB printer.");
++    }
++    try {
++      this.outputStream.write(this.data);
++      this.data = new byte[0];
++    } catch (IOException e) {
++      throw new EscPosConnectionException(e.getMessage());
++    }
++  }
++
++  @Override
++  public TimedUsbConnection disconnect() {
++    this.data = new byte[0];
++    if (this.outputStream != null) {
++      try {
++        this.outputStream.close();
++      } catch (IOException ignored) {
++        // Closing is best effort.
++      }
++      this.outputStream = null;
++    }
++    return this;
++  }
++
++  private final class TimedUsbStream extends OutputStream {
++    private final UsbDeviceConnection usb;
++    private final UsbInterface usbInterface;
++    private final UsbEndpoint endpoint;
++
++    TimedUsbStream(UsbDeviceConnection usb, UsbInterface usbInterface, UsbEndpoint endpoint) {
++      this.usb = usb;
++      this.usbInterface = usbInterface;
++      this.endpoint = endpoint;
++    }
++
++    @Override
++    public void write(int b) throws IOException {
++      write(new byte[]{(byte) b}, 0, 1);
++    }
++
++    @Override
++    public void write(byte[] bytes, int offset, int length) throws IOException {
++      int end = offset + length;
++      while (offset < end) {
++        if (aborted) {
++          throw new IOException("Print was stopped");
++        }
++        int sent = usb.bulkTransfer(endpoint, bytes, offset, Math.min(CHUNK_BYTES, end - offset), CHUNK_TIMEOUT_MS);
++        // Not retried: the printer may have taken part of it, and sending it
++        // again would print garbage. The whole ticket is reprinted instead.
++        if (sent <= 0) {
++          throw new IOException("USB printer stopped responding");
++        }
++        offset += sent;
++      }
++    }
++
++    @Override
++    public void close() {
++      usb.releaseInterface(usbInterface);
++      usb.close();
++    }
++  }
++}

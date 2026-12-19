@@ -14,6 +14,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { PermissionsAndroid, Platform } from 'react-native';
 import ThermalPrinter from 'react-native-thermal-printer';
+import { channelLabel, isOffPremise } from '../constants/channel';
 import { buildKotText, type KotOrder } from './kotTemplate';
 import { buildInvoiceText, billEndWaitMs, type InvoiceBill } from './invoiceTemplate';
 import { buildZReportText } from './zReportTemplate';
@@ -21,6 +22,7 @@ import type { ZReport } from './api';
 import { profileFromWidth, endFeedMmForWait, DEFAULT_PAPER_WIDTH, type PaperProfile } from './paperProfile';
 import { printerApi } from './api';
 import { getPrintDeviceId } from './printDevice';
+import { clearAllPrintFailures, clearPrintFailure, keepPrintFailuresFor, reportPrintFailure } from './printFailures';
 import {
   isUsbSupported as nativeUsbSupported,
   listUsbPrinters as nativeUsbList,
@@ -293,6 +295,7 @@ export async function syncLocalPrinters(
     }),
   );
   _status = _printers.length > 0 ? 'connected' : 'unpaired';
+  keepPrintFailuresFor(_printers.map((p) => p.id));
   await persistPrinters();
   return _printers;
 }
@@ -301,6 +304,7 @@ export async function syncLocalPrinters(
 export async function removeLocalPrinter(id: string): Promise<void> {
   _printers = _printers.filter((p) => p.id !== id);
   if (_printers.length === 0) _status = 'unpaired';
+  keepPrintFailuresFor(_printers.map((p) => p.id));
   await persistPrinters();
 }
 
@@ -541,6 +545,7 @@ export async function pairUsb(
 export async function unpair(): Promise<void> {
   _printers = [];
   _status = 'unpaired';
+  clearAllPrintFailures();
   await AsyncStorage.removeItem(KEY_CONFIG);
   await AsyncStorage.removeItem(KEY_PRINTERS);
 }
@@ -625,6 +630,32 @@ async function printRaw(
 
 // ── printKot ─────────────────────────────────────────────────────────────────
 
+interface KotPrintOpts {
+  /** Someone tapped Print: skip the de-dupe guard. */
+  force?: boolean;
+  dedupeKey?: string;
+  markLate?: boolean;
+  /**
+   * Show the "Print failed" strip if it fails. Defaults to on for automatic
+   * prints and off for forced ones, whose screens show their own result; a
+   * forced print with no screen of its own passes true.
+   */
+  notifyFailure?: boolean;
+}
+
+/** "Table 5", or "Takeaway TK-23". */
+function ticketLabel(order: KotOrder): string {
+  if (isOffPremise(order.channel)) {
+    return [channelLabel(order.channel), order.pickupToken?.trim()].filter(Boolean).join(' ');
+  }
+  return `Table ${order.tableNumber}`;
+}
+
+/** The printer itself failed, as opposed to the ticket we sent it. Codes set by the native module. */
+function isPrinterUnreachable(err: any): boolean {
+  return ['PRINT_TIMEOUT', 'Broken connection', 'Connection Error', 'Permission Denied'].includes(err?.code);
+}
+
 /**
  * Put a kitchen ticket on paper.
  *
@@ -636,7 +667,7 @@ async function printRaw(
 export async function printKot(
   order: KotOrder,
   isAddOn = false,
-  opts: { force?: boolean; dedupeKey?: string; printerId?: string; markLate?: boolean } = {},
+  opts: KotPrintOpts & { printerId?: string } = {},
 ): Promise<'printed' | 'failed' | 'skipped'> {
   const targets = opts.printerId
     ? [findPrinter(opts.printerId)].filter(Boolean) as LocalPrinter[]
@@ -667,7 +698,7 @@ async function printKotOn(
   printer: LocalPrinter,
   order: KotOrder,
   isAddOn: boolean,
-  opts: { force?: boolean; dedupeKey?: string; markLate?: boolean },
+  opts: KotPrintOpts,
 ): Promise<'printed' | 'failed' | 'skipped'> {
   // `dedupeKey` lets reprints share ONE key across their two delivery paths
   // (live Ably push + durable pull-queue fallback) so the same reprint request
@@ -684,11 +715,15 @@ async function printKotOn(
   if (!opts.force) {
     if (_inFlight.has(key)) return 'skipped';        // already printing right now
     purgeExpiredRecent();
-    if (_recentlyPrinted.has(key)) return 'skipped'; // printed seconds ago
+    if (_recentlyPrinted.has(key)) {                 // printed seconds ago
+      clearPrintFailure(key);
+      return 'skipped';
+    }
     // Printed on an earlier run but the ack never reached the server (the
     // in-memory guards don't survive an app restart; the durable outbox does).
     // Never put the same ticket on paper again — just retry the ack.
     if (await outboxHasKey(key)) {
+      clearPrintFailure(key);
       void flushAckOutbox();
       return 'skipped';
     }
@@ -704,6 +739,7 @@ async function printKotOn(
 
   try {
     await printRaw(text, printer);
+    clearPrintFailure(key);
     // Mark as recently printed BEFORE the (async) ack so a drain firing in the
     // gap before the server stamps kotPrintedAt is skipped, not re-printed.
     if (!opts.force) _recentlyPrinted.set(key, Date.now() + RECENT_TTL_MS);
@@ -719,6 +755,14 @@ async function printKotOn(
     return 'printed';
   } catch (err: any) {
     const errorMessage = err?.message ?? 'Unknown error';
+    if (opts.notifyFailure ?? !opts.force) {
+      reportPrintFailure({
+        key,
+        label: ticketLabel(order),
+        printerId: printer.id,
+        retry: async () => (await printKotOn(printer, order, isAddOn, { ...opts, markLate: true })) !== 'failed',
+      });
+    }
     // Failed: do NOT mark recently-printed — the server pull-queue must be able
     // to hand this order back for a retry on the next drain.
     try {
@@ -758,8 +802,10 @@ export async function printBill(
     const text = buildInvoiceText({ ...billToPrint, logoDataUri }, profile);
     await printRaw(text, printer, { endWaitMs: billEndWaitMs(text, profile) });
     return 'printed';
-  } catch {
-    if (!logoDataUri) return 'failed';
+  } catch (err) {
+    // Printer off or stuck: the same bill without its logo would only wait a
+    // second time, and might come out as a second copy.
+    if (!logoDataUri || isPrinterUnreachable(err)) return 'failed';
     // The logo is the least-proven part of the bill — never let it cost the
     // customer their bill. The image is converted before anything is sent, so
     // a logo failure has printed nothing yet.

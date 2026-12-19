@@ -384,7 +384,7 @@ export default function CookDashboard() {
           // Shared key with the durable pull-queue fallback — same reprint
           // request never prints twice; a NEW request (new requestedAt) does.
           ? { dedupeKey: `reprint:${data.order.id}:${data.requestedAt}` }
-          : { force: true }); // old backend without requestedAt: legacy behaviour
+          : { force: true, notifyFailure: true }); // old backend without requestedAt: legacy behaviour
       }
     });
 
@@ -586,7 +586,7 @@ export default function CookDashboard() {
                   isAddOn: false,
                   reprint: { at: Date.now(), by: staffInfo?.name ?? null },
                   orderedBy: item.orderedBy ?? undefined,
-                }, false, { force: true });
+                }, false, { force: true, notifyFailure: true });
               } : undefined}
             />
           )}

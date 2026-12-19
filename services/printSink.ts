@@ -35,6 +35,7 @@ import {
   printKot, getStatus as getPrinterStatus, flushAckOutbox, unpair,
   printDispatchedBill, syncLocalPrinters, getPrinters, applyBillPrintSettings, type LocalPrinter,
 } from './printer';
+import { clearAllPrintFailures } from './printFailures';
 import { printerApi, printersApi, type RegisteredPrinter } from './api';
 import { subscribeChannel } from './realtime';
 import { invalidateInvoicePrinters, primeInvoicePrinters } from './billPrint';
@@ -67,6 +68,8 @@ export function setSinkContext(opts: {
 }): void {
   if (opts.restaurantName !== undefined) _restaurantName = opts.restaurantName;
   if (opts.authed !== undefined) _authed = opts.authed;
+  // The next person to sign in should not inherit someone else's tickets.
+  if (opts.authed === false) clearAllPrintFailures();
   if (opts.autoPrint !== undefined) _autoPrintEnabled = opts.autoPrint;
   if (opts.takeawayKot !== undefined) _takeawayKotAutoPrint = opts.takeawayKot;
   if (opts.takeawayInvoice !== undefined) _takeawayInvoiceAutoPrint = opts.takeawayInvoice;

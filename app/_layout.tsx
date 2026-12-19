@@ -1,4 +1,5 @@
 import { ConnectivityFrame } from '@/components/ui/NoInternetBar';
+import { PrintFailedFrame } from '@/components/ui/PrintFailedBar';
 import { AuthProvider } from '@/context/AuthContext';
 import { Stack, usePathname, type ErrorBoundaryProps } from 'expo-router';
 import * as Notifications from 'expo-notifications';
@@ -93,6 +94,7 @@ export default function RootLayout() {
         <StatusBar style="light" />
         <AutoLockArea>
         <ConnectivityFrame>
+        <PrintFailedFrame>
         <Stack
           screenOptions={{
             headerShown: false,
@@ -108,6 +110,7 @@ export default function RootLayout() {
             },
           }}
         />
+        </PrintFailedFrame>
         </ConnectivityFrame>
         </AutoLockArea>
         {/* The launch logo, until the first screen is ready behind it. */}

@@ -1644,7 +1644,7 @@ export default function StaffDashboard() {
           reprint: { at: data.requestedAt ?? null, by: data.requestedByName ?? null },
         }, false, data.requestedAt != null
           ? { dedupeKey: `reprint:${data.order.id}:${data.requestedAt}` }
-          : { force: true });
+          : { force: true, notifyFailure: true });
       }
     });
 

@@ -40,8 +40,9 @@ interface Props {
 
 const AUTO_DISMISS_DONE_MS = 900;
 const AUTO_DISMISS_SENT_MS = 1400;
-// The native print write has no JS-side timeout — a dead TCP target can stall
-// for the full OS connect timeout. After this long in a busy phase, surface a
+// The native print gives up after about 20 s (PrintLane), longer if it has to
+// wait behind another ticket, and never on builds older than that fix. After
+// this long in a busy phase, surface a
 // Close button so the crew is never trapped behind the modal. Closing only
 // hides the UI; the in-flight print still resolves (or fails) in background.
 const STUCK_AFTER_MS = 15_000;
