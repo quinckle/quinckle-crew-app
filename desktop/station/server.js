@@ -68,6 +68,11 @@ function createServer(ctx) {
   const server = http.createServer(async (req, res) => {
     if (req.method === 'OPTIONS') return send(res, 204, {});
     const url = new URL(req.url, 'http://station');
+    // One line per request so a Wi-Fi test shows whether phones reach us.
+    if (url.pathname !== '/health') {
+      const started = Date.now();
+      res.on('finish', () => console.log(`[station] ${req.method} ${url.pathname} -> ${res.statusCode} (${Date.now() - started} ms) from ${req.socket.remoteAddress}`));
+    }
     const id = ctx.identity();
 
     if (url.pathname === '/health') {

@@ -85,15 +85,54 @@ function usbLib() {
 /** USB printer class, per the USB spec — how we tell a printer from a webcam. */
 const USB_CLASS_PRINTER = 0x07;
 
+/**
+ * The device's configuration descriptors, whether or not one is active.
+ *
+ * macOS (and Windows without a driver) leaves a printer it has no driver for
+ * unconfigured: `configDescriptor` is undefined and there are no interfaces.
+ * `allConfigDescriptors` reads the stored descriptors instead, which needs no
+ * active configuration, so a scan still sees what the device is.
+ */
+function configDescriptors(device) {
+  try {
+    const all = device.allConfigDescriptors;
+    if (all && all.length) return all;
+  } catch { /* fall through to the active one */ }
+  try {
+    return device.configDescriptor ? [device.configDescriptor] : [];
+  } catch {
+    return [];
+  }
+}
+
 function isPrinterDevice(device) {
   if (device.deviceDescriptor.bDeviceClass === USB_CLASS_PRINTER) return true;
   // Most ESC/POS printers declare the class per-interface, not per-device.
-  try {
-    return (device.configDescriptor?.interfaces || []).some((alts) =>
-      alts.some((alt) => alt.bInterfaceClass === USB_CLASS_PRINTER));
-  } catch {
-    return false;
-  }
+  return configDescriptors(device).some((config) =>
+    (config.interfaces || []).some((alts) =>
+      alts.some((alt) => alt.bInterfaceClass === USB_CLASS_PRINTER)));
+}
+
+/**
+ * Activate the printer's configuration if the OS left it unconfigured.
+ *
+ * Setting a configuration needs exclusive access. On macOS it fails while
+ * another program holds the device (Android File Transfer, adb and Chrome's
+ * WebUSB all open every USB device they see), so that case gets its own code.
+ */
+function ensureConfigured(device, cb) {
+  if (device.interfaces && device.interfaces.length) return cb(null);
+  const config = configDescriptors(device).find((c) =>
+    (c.interfaces || []).some((alts) =>
+      alts.some((alt) => alt.bInterfaceClass === USB_CLASS_PRINTER)))
+    || configDescriptors(device)[0];
+  if (!config) return cb(new Error('PRINTER_USB_NO_INTERFACE'));
+  device.setConfiguration(config.bConfigurationValue, (err) => {
+    if (err || !device.interfaces || !device.interfaces.length) {
+      return cb(new Error('PRINTER_USB_BUSY'));
+    }
+    cb(null);
+  });
 }
 
 function listUsb() {
@@ -128,32 +167,49 @@ function printUsb({ vendorId, productId, data }) {
       } catch { /* the device may already be gone */ }
     };
 
-    try {
-      device.open();
-      const iface = device.interfaces.find((i) =>
-        i.descriptor.bInterfaceClass === USB_CLASS_PRINTER) || device.interfaces[0];
-      if (!iface) throw new Error('PRINTER_USB_NO_INTERFACE');
-
-      // Linux binds printers to usblp; we must take the device from the kernel.
-      if (typeof iface.isKernelDriverActive === 'function' && iface.isKernelDriverActive()) {
-        iface.detachKernelDriver();
-      }
-      iface.claim();
-      claimed = iface;
-
-      const endpoint = iface.endpoints.find((ep) => ep.direction === 'out');
-      if (!endpoint) throw new Error('PRINTER_USB_NO_ENDPOINT');
-
-      endpoint.transfer(data, (err) => {
-        setTimeout(() => {
-          cleanup();
-          err ? reject(new Error(`PRINTER_USB_${err.errno || 'WRITE'}`)) : resolve();
-        }, DRAIN_SETTLE_MS);
-      });
-    } catch (err) {
+    const fail = (err) => {
       cleanup();
       reject(err instanceof Error ? err : new Error(String(err)));
+    };
+
+    try {
+      device.open();
+    } catch (err) {
+      return fail(err);
     }
+
+    ensureConfigured(device, (configErr) => {
+      if (configErr) return fail(configErr);
+      try {
+        const iface = device.interfaces.find((i) =>
+          i.descriptor.bInterfaceClass === USB_CLASS_PRINTER) || device.interfaces[0];
+        if (!iface) throw new Error('PRINTER_USB_NO_INTERFACE');
+
+        // Linux binds printers to usblp; we must take the device from the kernel.
+        if (typeof iface.isKernelDriverActive === 'function' && iface.isKernelDriverActive()) {
+          iface.detachKernelDriver();
+        }
+        try {
+          iface.claim();
+        } catch {
+          // Another program holds the interface: same remedy as a failed configure.
+          throw new Error('PRINTER_USB_BUSY');
+        }
+        claimed = iface;
+
+        const endpoint = iface.endpoints.find((ep) => ep.direction === 'out');
+        if (!endpoint) throw new Error('PRINTER_USB_NO_ENDPOINT');
+
+        endpoint.transfer(data, (err) => {
+          setTimeout(() => {
+            cleanup();
+            err ? reject(new Error(`PRINTER_USB_${err.errno || 'WRITE'}`)) : resolve();
+          }, DRAIN_SETTLE_MS);
+        });
+      } catch (err) {
+        fail(err);
+      }
+    });
   });
 }
 

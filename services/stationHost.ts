@@ -9,6 +9,7 @@
 
 import { API_BASE_URL } from '../constants/env';
 import { subscribeChannel } from './realtime';
+import { httpFetch } from './httpClient';
 
 type StationBridge = {
   configure(cfg: { apiBase: string; deviceToken: string }): Promise<unknown>;
@@ -48,4 +49,27 @@ export function syncStationHost(deviceToken: string | null, restaurantId: string
     ...MENU_EVENTS.map((e) => subscribeChannel(ch, e, () => { void st.nudge('menu').catch(() => {}); })),
   ];
   stopEvents = () => offs.forEach((off) => off());
+}
+
+/**
+ * True on the Crew desktop that IS the main station. Its own requests then go
+ * to 127.0.0.1, so billing on the counter PC keeps working even with the
+ * Wi-Fi itself down (the Wi-Fi address disappears with it). Asks the station
+ * on this machine directly, so it works with no network at all.
+ */
+let selfCheck: { at: number; yes: boolean } | null = null;
+export async function hostIsStation(port: number): Promise<boolean> {
+  if (!bridge()) return false;
+  if (selfCheck && Date.now() - selfCheck.at < 30_000) return selfCheck.yes;
+  let yes = false;
+  try {
+    const res = await httpFetch(`http://127.0.0.1:${port}/health`, { method: 'GET' });
+    const json = (await res.json().catch(() => null)) as { isStation?: boolean } | null;
+    yes = json?.isStation === true;
+  } catch (e) {
+    if (__DEV__) console.log(`[station] self check failed: ${(e as Error)?.message}`);
+  }
+  if (__DEV__ && selfCheck?.yes !== yes) console.log(`[station] this PC is ${yes ? '' : 'not '}the main station`);
+  selfCheck = { at: Date.now(), yes };
+  return yes;
 }

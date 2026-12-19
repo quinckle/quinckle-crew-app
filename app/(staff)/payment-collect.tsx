@@ -37,6 +37,8 @@ import { PaymentSuccess, type EbillChipState } from '../../components/ui/Payment
 import { playPaymentSuccess } from '../../services/sound';
 import { getHandoverOnCollect, setHandoverOnCollect } from '../../services/takeawayHandover';
 import { QuinckleColors, Radius, Spacing } from '../../constants/Colors';
+import { PAYMENT_HUES } from '../../constants/paymentMethods';
+import { getConnectivity } from '../../stores/connectivity';
 import { isOffPremise, channelLabel, normalizeChannel, locationLabel as channelLocationLabel } from '../../constants/channel';
 
 function buildUpiUri(vpa: string, merchantName: string, amount: number): string {
@@ -76,8 +78,8 @@ type PendingPayment = {
 /** A money method a chip or row can pick: built-in, or `OTHER:<id>` (owner-made). */
 type MethodKey = 'CASH' | 'UPI_DIRECT' | 'CARD' | `OTHER:${string}`;
 /** Method colours: the row icons and the wash behind the swipe bar. */
-const UPI_TINT = '#60A5FA';
-const CARD_TINT = '#14B8A6';
+const UPI_TINT = PAYMENT_HUES.upi;
+const CARD_TINT = PAYMENT_HUES.card;
 const otherId = (k: MethodKey) => (k.startsWith('OTHER:') ? k.slice(6) : null);
 
 /** One swipe bar's worth: what it records and whether it can go yet. */
@@ -267,6 +269,12 @@ export default function PaymentCollectScreen() {
     if (params.request !== '1' || !params.sessionId || requested.current) return;
     requested.current = true;
     onScreen.current = true;
+    // No internet: the main station takes the payment, and "waiting for
+    // payment" only matters to other devices online. Go straight to the bill.
+    if (!getConnectivity().online) {
+      void syncSessionDue().then(() => { if (onScreen.current) setRequesting(false); });
+      return;
+    }
     crewSessions.requestCollection(params.sessionId, params.customerPhone ?? '', params.customerName || null)
       .then(async () => {
         await syncSessionDue();
@@ -365,6 +373,8 @@ export default function PaymentCollectScreen() {
   useEffect(() => {
     if (!sessionId) return;
     let alive = true;
+    // No internet: the e-bill can't go out anyway; don't wait on the count.
+    if (!getConnectivity().online) { setEbillRead(true); return () => { alive = false; }; }
     crewEbill.summary()
       .then(c => { if (alive && c?.enabled && c?.configured) setEbillCredits(c); })
       .catch(() => { /* not offered */ })
@@ -403,7 +413,8 @@ export default function PaymentCollectScreen() {
     const restaurantId = staffInfo?.restaurantId;
     const fallbackVpa = normalizeOptionalText(params.upiVpa);
     const fallbackName = normalizeOptionalText(params.upiName);
-    if (!restaurantId) {
+    if (!restaurantId || !getConnectivity().online) {
+      // No internet: the UPI id the table screen passed in is enough.
       setPartnerUpi({ vpa: fallbackVpa, merchantName: fallbackName });
       setIsLoadingUpi(false);
       return;
@@ -673,7 +684,7 @@ export default function PaymentCollectScreen() {
   const closeSplit        = () => { setSplitOpen(false); Keyboard.dismiss(); };
   const exitKhataMode     = () => { setMode('normal'); setStep('choose'); setPending(null); Keyboard.dismiss(); };
   const splitMethods: SplitMethodOption[] = [
-    { key: 'CASH', name: 'Cash', icon: 'cash-outline', tint: QuinckleColors.success },
+    { key: 'CASH', name: 'Cash', icon: 'cash-outline', tint: PAYMENT_HUES.cash },
     { key: 'UPI_DIRECT', name: 'UPI', icon: 'qr-code-outline', tint: UPI_TINT, disabled: !partnerUpi.vpa },
     ...(venueMethods.card_enabled ? [{ key: 'CARD', name: 'Card', icon: 'card-outline' as const, tint: CARD_TINT }] : []),
     ...venueMethods.methods.map(m => ({ key: `OTHER:${m.id}`, name: m.name, icon: 'wallet-outline' as const, tint: m.hex })),
@@ -748,7 +759,7 @@ export default function PaymentCollectScreen() {
   };
 
   const tintOf = (k: MethodKey): string =>
-    k === 'CASH' ? QuinckleColors.success
+    k === 'CASH' ? PAYMENT_HUES.cash
     : k === 'UPI_DIRECT' ? UPI_TINT
     : k === 'CARD' ? CARD_TINT
     : venueMethods.methods.find(m => m.id === otherId(k))?.hex ?? QuinckleColors.textSecondary;
@@ -948,7 +959,7 @@ export default function PaymentCollectScreen() {
             <Text style={s.optionsLabel}>How are they paying?</Text>
             <View style={s.optionGroup}>
               {intentMethod !== 'UPI_DIRECT' && optionRow({
-                key: 'cash', icon: 'cash-outline', tint: QuinckleColors.success, title: 'Cash',
+                key: 'cash', icon: 'cash-outline', tint: PAYMENT_HUES.cash, title: 'Cash',
                 busy: isVerifyingDue,
                 selected: step === 'confirm' && pending?.tone === 'cash',
                 disabled: loading || !paymentReady,

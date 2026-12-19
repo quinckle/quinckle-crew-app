@@ -37,6 +37,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import QRCode from 'react-native-qrcode-svg';
 import { QuinckleColors, Radius, Spacing } from '../../constants/Colors';
+import { PAYMENT_HUES } from '../../constants/paymentMethods';
 
 interface BillContext {
   orderId: string;
@@ -385,7 +386,7 @@ export function CollectionSheet({ visible, onClose, bill, partner, onConfirm }: 
                   >
                     <Animated.View style={{ transform: [{ scale: cashScale }] }}>
                       <LinearGradient
-                        colors={['#16a34a', '#15803d']}
+                        colors={[PAYMENT_HUES.cash, '#0F9488']}
                         start={{ x: 0, y: 0 }}
                         end={{ x: 0, y: 1 }}
                         style={[styles.bigBtn, styles.cashBtn]}
@@ -420,7 +421,7 @@ export function CollectionSheet({ visible, onClose, bill, partner, onConfirm }: 
                       !partner.vpa && styles.bigBtnDisabled,
                     ]}>
                       <LinearGradient
-                        colors={['#3b82f6', '#2563eb']}
+                        colors={[PAYMENT_HUES.upi, '#D94A2A']}
                         start={{ x: 0, y: 0 }}
                         end={{ x: 0, y: 1 }}
                         style={[styles.bigBtn, styles.upiBtn]}

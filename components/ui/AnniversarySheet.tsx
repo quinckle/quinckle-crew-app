@@ -9,6 +9,9 @@
  * and 23 Dec 2026 (IST). It is marked seen the moment it shows, so a killed
  * app or the next shift doesn't bring it back.
  *
+ * Dev app (update channel "dev"): the date window is ignored so it can be
+ * tested any day; it still shows only once.
+ *
  * Twin of the partner app's AnniversarySheet — keep the two in step.
  * Built from Animated (native driver) and expo-linear-gradient, both already
  * bundled: ships OTA, no fingerprint change.
@@ -20,6 +23,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BottomSheet } from './BottomSheet';
 import { useAuth } from '../../context/AuthContext';
+import { IS_DEV_ENVIRONMENT } from '../../constants/env';
 import { QuinckleColors } from '../../constants/Colors';
 
 const WINDOW_START = Date.parse('2026-12-13T00:00:00+05:30');
@@ -38,6 +42,7 @@ class Quiet extends React.Component<{ children: React.ReactNode }, { failed: boo
 }
 
 function inWindow(): boolean {
+  if (IS_DEV_ENVIRONMENT) return true;
   const now = Date.now();
   return now >= WINDOW_START && now < WINDOW_END;
 }

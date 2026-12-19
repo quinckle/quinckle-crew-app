@@ -124,6 +124,7 @@ export async function refreshStationPass(
   if (!force && current && current.restaurantId === restaurantId && Date.now() - current.fetchedAt < REFRESH_MS) return;
   try {
     const { data } = await fetchPass();
+    if (__DEV__) console.log(`[station] pass: ${data.station && data.pass ? `got one for ${data.station.lanAddress}:${data.station.lanPort}, until ${data.expiresAt}` : 'none (no main station set)'}`);
     if (!data.station || !data.pass || !data.expiresAt) {
       current = null;
       await AsyncStorage.removeItem(KEY);
@@ -139,7 +140,8 @@ export async function refreshStationPass(
       await AsyncStorage.setItem(KEY, JSON.stringify(current));
     }
     emit();
-  } catch {
+  } catch (e) {
+    if (__DEV__) console.log(`[station] pass fetch failed: ${(e as Error)?.message}; keeping ${current ? 'the old one' : 'none'}`);
     // Offline or an older backend: keep whatever pass we had.
   }
 }

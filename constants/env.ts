@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { requireOptionalNativeModule } from 'expo';
 import * as Updates from 'expo-updates';
 
 // ── LOCAL DEV HOST ─────────────────────────────────────────────────────────────
@@ -23,11 +24,20 @@ const DEV_HOST = 'https://quinckle-ops-dev.onrender.com';
 // "dev"). The channel is baked into the native build, so an OTA bundle can't
 // change it: a Dev app always talks to the dev backend and a real Crew app
 // never does, whichever bundle it runs.
-// The desktop (Electron) build has no update channel, so its dev export sets
+// Run from Metro, the Dev app has an empty channel, so its installed app ID
+// counts too: otherwise it would silently talk to the live backend. (Read from
+// the native app, not from expoConfig, which is whatever Metro was started with.)
+// The desktop (Electron) build has neither, so its dev export sets
 // EXPO_PUBLIC_APP_VARIANT=dev instead (`npm --prefix desktop run export:dev`);
-// Metro inlines it at export time. Phone builds never set it.
+// Metro inlines it at export time.
+const DEV_APP_ID = 'com.quinckle.crew.dev';
+const installedAppId =
+  requireOptionalNativeModule<{ applicationId?: string | null }>('ExpoApplication')?.applicationId;
+
 export const IS_DEV_ENVIRONMENT =
-  Updates.channel === 'dev' || process.env.EXPO_PUBLIC_APP_VARIANT === 'dev';
+  Updates.channel === 'dev' ||
+  installedAppId === DEV_APP_ID ||
+  process.env.EXPO_PUBLIC_APP_VARIANT === 'dev';
 
 // Set to true when testing against the production backend from Expo Go.
 // Set to false only when running the backend locally on your machine.

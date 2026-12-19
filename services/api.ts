@@ -5,6 +5,7 @@ import type { KotOrderedBy } from './kotTemplate';
 import { API_BASE_URL } from '../constants/env';
 import { getConnectivity, reportNetworkFailure, reportNetworkOk } from '../stores/connectivity';
 import { markStationReachable, stationError, stationRoute, stationUrl, usableStation } from './station';
+import { hostIsStation } from './stationHost';
 import type { CancelReason } from '../constants/adjustmentReasons';
 import type { LivenessTelemetry } from './face';
 import type { Channel } from '../constants/channel';
@@ -66,18 +67,21 @@ const STATION_TIMEOUT_MS = 8000;
 async function stationRequest<T>(method: string, path: string, body?: object): Promise<T> {
   const p = usableStation();
   if (!p) throw stationError('BAD_PASS', 401);
+  // The station PC itself talks to its own station on this machine.
+  const url = (await hostIsStation(p.lanPort!)) ? `http://127.0.0.1:${p.lanPort}${path}` : stationUrl(p, path);
   let timer: ReturnType<typeof setTimeout> | null = null;
   let res: Response;
   try {
     res = await Promise.race([
-      httpFetch(stationUrl(p, path), {
+      httpFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json', 'X-Station-Pass': p.pass },
         body: body ? JSON.stringify(body) : undefined,
       }),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), STATION_TIMEOUT_MS); }),
     ]);
-  } catch {
+  } catch (e) {
+    if (__DEV__) console.log(`[station] ${method} ${url} did not answer: ${(e as Error)?.message}`);
     markStationReachable(false);
     throw new Error('No internet, and the main station is not answering. Check the Wi-Fi.');
   } finally {
@@ -85,6 +89,7 @@ async function stationRequest<T>(method: string, path: string, body?: object): P
   }
   markStationReachable(true);
   const json = await res.json().catch(() => null);
+  if (__DEV__) console.log(`[station] ${method} ${url} -> ${res.status}${json?.error ? ` ${json.error}` : ''}`);
   if (!res.ok || json?.ok === false) throw stationError(json?.error, res.status);
   return json as T;
 }
@@ -101,6 +106,10 @@ async function request<T>(
 
   // No internet: what the venue's main station can do goes there (services/station.ts).
   const toStation = useAuth ? stationRoute(method, path) : null;
+  if (toStation && __DEV__ && !getConnectivity().online) {
+    const p = usableStation();
+    console.log(`[station] offline ${method} ${path} -> ${p ? `station ${p.lanAddress}:${p.lanPort}` : 'NO usable pass'}`);
+  }
   if (toStation && !getConnectivity().online && usableStation()) {
     return stationRequest<T>(method, toStation, body);
   }

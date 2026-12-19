@@ -35,6 +35,7 @@ let probeTimer: ReturnType<typeof setTimeout> | null = null;
 let fails = 0;
 
 function set(next: Connectivity) {
+  if (__DEV__ && next.online !== state.online) console.log(`[station] connectivity: ${next.online ? 'ONLINE' : 'OFFLINE'}`);
   state = next;
   listeners.forEach((l) => l());
 }
