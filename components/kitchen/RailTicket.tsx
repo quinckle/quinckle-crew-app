@@ -20,7 +20,7 @@ type Level = 'fresh' | 'warn' | 'late';
 const levelAt = (ageS: number, t: LateTimes): Level =>
   ageS >= t.lateMinutes * 60 ? 'late' : ageS >= t.warnMinutes * 60 ? 'warn' : 'fresh';
 
-const LEVEL_COLOR: Record<Level, string> = { fresh: C.textSecondary, warn: C.warning, late: C.danger };
+const LEVEL_COLOR: Record<Level, string> = { fresh: C.success, warn: C.warning, late: C.danger };
 
 /** The ticket's level, re-rendering only when it crosses a line, not every second. */
 function useLevel(since: string, times: LateTimes, off: boolean): Level {
@@ -132,7 +132,7 @@ export function RailTicket({ ticket, number, tickable, finished, maxHeight, late
     ]}>
       {/* Seen from across the kitchen: the header turns yellow, then red. Not once the
           kitchen is done (ready) — then it is the waiter's wait, not the cook's. */}
-      <View style={[st.head, !ready && level === 'warn' && st.headWarn, !ready && level === 'late' && st.headLate]}>
+      <View style={[st.head, !ready && !finished && HEAD_FILL[level]]}>
         <View style={st.headText}>
           <Text style={st.table} numberOfLines={1} adjustsFontSizeToFit>
             {locationLabel(ticket.channel, { token: ticket.pickup_token, tableNumber: ticket.table_number })}
@@ -177,6 +177,7 @@ const st = StyleSheet.create({
     paddingHorizontal: 18, paddingTop: 18, paddingBottom: Spacing.lg, overflow: 'hidden',
   },
   // Flat fill, no gradient (crew UI rule); full card width under the rounded top.
+  headFresh: { backgroundColor: 'rgba(34,197,94,0.18)' },
   headWarn: { backgroundColor: 'rgba(245,158,11,0.22)' },
   headLate: { backgroundColor: 'rgba(239,68,68,0.24)' },
   ticketReady: { borderColor: C.successBorder },
@@ -215,3 +216,5 @@ const st = StyleSheet.create({
   ctaText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   ctaTextOff: { color: C.textTertiary },
 });
+
+const HEAD_FILL = { fresh: st.headFresh, warn: st.headWarn, late: st.headLate } as const;
