@@ -126,6 +126,14 @@ export function useKitchenQueue() {
     const reload = () => void load();
     const offs = ['new_order', 'item_bumped', 'item_cancelled', 'order_cancelled', 'order_served', 'tickets_changed']
       .map((event) => subscribeChannel(channel, event, reload));
+    // The waiter served a line (or undid it): tick it in place. The last line
+    // also sends order_served, which reloads and drops the ticket.
+    offs.push(subscribeChannel(channel, 'item_served', (d: any) => {
+      if (!d?.orderId || !d?.itemId) return;
+      setTickets((prev) => prev && prev.map((t) => (t.order_id !== d.orderId ? t : {
+        ...t, items: t.items.map((i) => (i.item_id === d.itemId ? { ...i, served: d.served === true } : i)),
+      })));
+    }));
     // A tick made on another kitchen screen.
     offs.push(subscribeChannel(channel, 'item_ready', (d: any) => {
       setTickets((prev) => prev && withStatus(prev, d?.orderId, [d?.itemId], d?.itemStatus === 'done' ? 'done' : 'pending'));

@@ -37,6 +37,8 @@ function Timer({ since }: { since: string }) {
 
 function Item({ item, onToggle }: { item: KitchenTicketItem; onToggle?: () => void }) {
   const done = !!onToggle && item.item_status === 'done';
+  // Simple: read-only, so the tick only says the waiter has served this line.
+  const served = !onToggle && item.served === true;
   const detail = [item.modifiers_summary, item.note].filter(Boolean).join(' · ');
   const body = (
     <>
@@ -47,9 +49,10 @@ function Item({ item, onToggle }: { item: KitchenTicketItem; onToggle?: () => vo
       ) : <View style={st.bullet} />}
       <Text style={[st.qty, done && st.faded]}>{item.qty}×</Text>
       <View style={st.itemText}>
-        <Text style={[st.itemName, done && st.itemDone]}>{item.name}</Text>
+        <Text style={[st.itemName, done && st.itemDone, served && st.itemServed]}>{item.name}</Text>
         {!!detail && <Text style={st.itemDetail}>{detail}</Text>}
       </View>
+      {served && <Ionicons name="checkmark-circle" size={24} color={C.success} accessibilityLabel="Served" />}
     </>
   );
   if (!onToggle) return <View style={st.item}>{body}</View>;
@@ -156,6 +159,7 @@ const st = StyleSheet.create({
   itemText: { flex: 1 },
   itemName: { color: C.textPrimary, fontSize: 17, lineHeight: 22, fontWeight: '600' },
   itemDone: { color: C.textTertiary, textDecorationLine: 'line-through' },
+  itemServed: { color: C.textSecondary },
   itemDetail: { color: C.textSecondary, fontSize: 13, marginTop: 1 },
   cta: {
     height: 48, borderRadius: Radius.md, backgroundColor: C.primary, marginTop: Spacing.md,
