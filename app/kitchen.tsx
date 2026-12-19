@@ -5,14 +5,15 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { router } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GhostButton } from '../components/device/DeviceUI';
 import { HomeLogo } from '../components/splash/HomeLogo';
+import { BottomNavbar, useBottomNavHeight, type BottomNavTab } from '../components/ui/BottomNavbar';
 import { RailSkeleton } from '../components/kitchen/RailSkeleton';
 import { RailTicket, isReady } from '../components/kitchen/RailTicket';
 import { TicketMasonry } from '../components/kitchen/TicketMasonry';
-import { QuinckleColors as C, Radius, Spacing } from '../constants/Colors';
+import { QuinckleColors as C, Spacing } from '../constants/Colors';
 import { useAuth } from '../context/AuthContext';
 import { useKitchenQueue } from '../hooks/useKitchenQueue';
 import { useLeavingTickets } from '../hooks/useLeavingTickets';
@@ -20,6 +21,11 @@ import { useResponsive } from '../hooks/useResponsive';
 import type { KitchenTicket } from '../services/api';
 
 type Tab = 'active' | 'ready' | 'completed';
+const TAB_ICON: Record<Tab, [BottomNavTab['icon'], BottomNavTab['icon']]> = {
+  active: ['flame-outline', 'flame'],
+  ready: ['checkmark-circle-outline', 'checkmark-circle'],
+  completed: ['receipt-outline', 'receipt'],
+};
 const TICKET_W = 288;
 // Rough RailTicket height before it is measured: head, rows, and the button in Dual channel.
 const estimateHeight = (t: KitchenTicket, withButton: boolean) =>
@@ -36,6 +42,7 @@ function Clock() {
 
 export default function KitchenScreen() {
   const insets = useSafeAreaInsets();
+  const navHeight = useBottomNavHeight();
   const { width } = useResponsive();
   const { device } = useAuth();
   const q = useKitchenQueue();
@@ -87,27 +94,12 @@ export default function KitchenScreen() {
     />
   );
 
-  const segment = (
-    <View style={[st.tabs, narrow && st.tabsNarrow]}>
-      {tabs.map((t) => {
-        const on = t.key === shownTab;
-        return (
-          <TouchableOpacity
-            key={t.key}
-            onPress={() => setTab(t.key)}
-            activeOpacity={0.7}
-            style={[st.tab, narrow && st.tabNarrow, on && st.tabOn]}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: on }}
-          >
-            <Text style={[st.tabText, on && st.tabTextOn]}>
-              {t.label}{t.count !== undefined && <Text style={st.tabCount}>  {t.count}</Text>}
-            </Text>
-          </TouchableOpacity>
-        );
-      })}
-    </View>
-  );
+  const navTabs: BottomNavTab<Tab>[] = tabs.map((t) => ({
+    key: t.key,
+    label: t.count !== undefined ? `${t.label} ${t.count}` : t.label,
+    icon: TAB_ICON[t.key][0],
+    iconActive: TAB_ICON[t.key][1],
+  }));
 
   return (
     <View style={[st.screen, { paddingTop: insets.top + Spacing.lg }]}>
@@ -115,7 +107,10 @@ export default function KitchenScreen() {
         <View style={st.title}>
           <HomeLogo height={34} />
         </View>
-        {!narrow && segment}
+        <View style={st.names}>
+          <Text style={st.venue} numberOfLines={1}>{q.venueName}</Text>
+          <Text style={st.device} numberOfLines={1}>{q.deviceName}</Text>
+        </View>
         <View style={st.right}>
           {(q.tickets !== null || q.failed) && (
             <View style={st.live}>
@@ -126,7 +121,6 @@ export default function KitchenScreen() {
           <Clock />
         </View>
       </View>
-      {narrow && segment}
 
       <View style={st.body}>
         {rows === null ? (
@@ -153,12 +147,13 @@ export default function KitchenScreen() {
             width={width}
             minColW={narrow ? width : TICKET_W}
             paddingH={narrow ? Spacing.lg : Spacing.xl}
-            paddingBottom={insets.bottom + Spacing.lg}
+            paddingBottom={navHeight + Spacing.lg}
             leaving={shownTab === 'completed' ? undefined : board.leaving}
             onGone={board.done}
           />
         )}
       </View>
+      <BottomNavbar activeTab={shownTab} onTabChange={setTab} tabs={navTabs} />
     </View>
   );
 }
@@ -167,19 +162,14 @@ const st = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.background },
   bar: { flexDirection: 'row', alignItems: 'center', gap: Spacing.lg, paddingHorizontal: Spacing.xl, paddingBottom: Spacing.lg },
   title: { flex: 1 },
+  names: { flexShrink: 1, alignItems: 'center', maxWidth: '40%' },
+  venue: { color: C.textPrimary, fontSize: 17, fontWeight: '700', letterSpacing: -0.3 },
+  device: { color: C.textSecondary, fontSize: 12.5, marginTop: 1 },
   right: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: Spacing.lg },
   live: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.success },
   liveText: { color: C.textSecondary, fontSize: 12, fontWeight: '500' },
   clock: { color: C.textSecondary, fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  tabs: { flexDirection: 'row', gap: 4, padding: 3, borderRadius: Radius.md, backgroundColor: C.surface, borderWidth: 1, borderColor: C.border },
-  tabsNarrow: { marginHorizontal: Spacing.lg, marginBottom: Spacing.md },
-  tab: { paddingHorizontal: Spacing.lg, height: 40, borderRadius: 9, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'transparent' },
-  tabNarrow: { flex: 1, paddingHorizontal: Spacing.xs },
-  tabOn: { backgroundColor: C.surfaceElevated, borderColor: C.borderStrong },
-  tabText: { color: C.textSecondary, fontSize: 13.5, fontWeight: '600' },
-  tabTextOn: { color: C.textPrimary },
-  tabCount: { color: C.textTertiary, fontVariant: ['tabular-nums'] },
   body: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.xl },
   emptyTitle: { color: C.textPrimary, fontSize: 18, fontWeight: '600', textAlign: 'center' },
