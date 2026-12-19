@@ -4,16 +4,18 @@
  */
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { router } from 'expo-router';
-import React, { useEffect, useState } from 'react';
-import { FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GhostButton } from '../components/device/DeviceUI';
+import { HomeLogo } from '../components/splash/HomeLogo';
 import { RailSkeleton } from '../components/kitchen/RailSkeleton';
 import { RailTicket, isReady } from '../components/kitchen/RailTicket';
 import { TicketMasonry } from '../components/kitchen/TicketMasonry';
 import { QuinckleColors as C, Radius, Spacing } from '../constants/Colors';
 import { useAuth } from '../context/AuthContext';
 import { useKitchenQueue } from '../hooks/useKitchenQueue';
+import { useLeavingTickets } from '../hooks/useLeavingTickets';
 import { useResponsive } from '../hooks/useResponsive';
 import type { KitchenTicket } from '../services/api';
 
@@ -59,7 +61,13 @@ export default function KitchenScreen() {
   // Switched to Simple while on Ready, which only Dual channel has.
   const shownTab: Tab = tab === 'ready' && !q.dualChannel ? 'active' : tab;
 
-  const rows = shownTab === 'completed' ? q.completed : shownTab === 'ready' ? ready : q.tickets;
+  const queue = shownTab === 'ready' ? ready : q.tickets;
+  // Served orders show "All served" and fade before they go; Completed never animates.
+  const board = useLeavingTickets(shownTab === 'completed' ? null : queue, shownTab);
+  const rows = shownTab === 'completed' ? q.completed : board.shown;
+  // A leaving ticket is no longer in the queue; it keeps the number it had.
+  const numbers = useRef(new Map<string, number>());
+  active.forEach((t, i) => numbers.current.set(t.order_id, i + 1));
   const tabs: { key: Tab; label: string; count?: number }[] = [
     { key: 'active', label: 'Active', count: active.length },
     ...(q.dualChannel ? [{ key: 'ready' as const, label: 'Ready', count: ready.length }] : []),
@@ -70,7 +78,7 @@ export default function KitchenScreen() {
   const ticket = (item: KitchenTicket) => (
     <RailTicket
       ticket={item}
-      number={active.indexOf(item) + 1}
+      number={numbers.current.get(item.order_id) ?? 0}
       tickable={tickable}
       lateTimes={q.lateTimes}
       finished={shownTab === 'completed'}
@@ -105,10 +113,7 @@ export default function KitchenScreen() {
     <View style={[st.screen, { paddingTop: insets.top + Spacing.lg }]}>
       <View style={st.bar}>
         <View style={st.title}>
-          <Text style={st.name} numberOfLines={1}>{q.deviceName}</Text>
-          <Text style={st.venue} numberOfLines={1}>
-            {q.venueName}{q.tickets !== null && ` · ${q.dualChannel ? 'Dual channel' : 'Simple'}`}
-          </Text>
+          <HomeLogo height={34} />
         </View>
         {!narrow && segment}
         <View style={st.right}>
@@ -140,26 +145,18 @@ export default function KitchenScreen() {
             {shownTab === 'active' && <Text style={st.emptyText}>New orders show up here by themselves.</Text>}
           </View>
         ) : (
-          narrow ? (
-            <FlatList
-              data={rows}
-              keyExtractor={(t) => t.order_id}
-              renderItem={({ item }) => ticket(item)}
-              contentContainerStyle={[st.list, { paddingBottom: insets.bottom + Spacing.lg }]}
-              showsVerticalScrollIndicator={false}
-            />
-          ) : (
-            <TicketMasonry
-              data={rows}
-              keyOf={(t) => t.order_id}
-              estimate={(t) => estimateHeight(t, tickable)}
-              renderItem={ticket}
-              width={width}
-              minColW={TICKET_W}
-              paddingH={Spacing.xl}
-              paddingBottom={insets.bottom + Spacing.lg}
-            />
-          )
+          <TicketMasonry
+            data={rows}
+            keyOf={(t) => t.order_id}
+            estimate={(t) => estimateHeight(t, tickable)}
+            renderItem={ticket}
+            width={width}
+            minColW={narrow ? width : TICKET_W}
+            paddingH={narrow ? Spacing.lg : Spacing.xl}
+            paddingBottom={insets.bottom + Spacing.lg}
+            leaving={shownTab === 'completed' ? undefined : board.leaving}
+            onGone={board.done}
+          />
         )}
       </View>
     </View>
@@ -170,8 +167,6 @@ const st = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.background },
   bar: { flexDirection: 'row', alignItems: 'center', gap: Spacing.lg, paddingHorizontal: Spacing.xl, paddingBottom: Spacing.lg },
   title: { flex: 1 },
-  name: { color: C.textPrimary, fontSize: 22, fontWeight: '700', letterSpacing: -0.4 },
-  venue: { color: C.textSecondary, fontSize: 12.5, marginTop: 2 },
   right: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: Spacing.lg },
   live: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.success },
@@ -186,7 +181,6 @@ const st = StyleSheet.create({
   tabTextOn: { color: C.textPrimary },
   tabCount: { color: C.textTertiary, fontVariant: ['tabular-nums'] },
   body: { flex: 1 },
-  list: { paddingHorizontal: Spacing.lg, gap: 14 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.xl },
   emptyTitle: { color: C.textPrimary, fontSize: 18, fontWeight: '600', textAlign: 'center' },
   emptyText: { color: C.textSecondary, fontSize: 14, marginTop: 6, textAlign: 'center' },
