@@ -6,7 +6,7 @@ import { setHomeLogo, useLaunchDone } from './launch';
  * The logo in the floor screen's header. The splash logo glides onto it at
  * launch, so it stays hidden until that one has landed.
  */
-export function HomeLogo() {
+export function HomeLogo({ height = 30 }: { height?: number }) {
   const launched = useLaunchDone();
   const ref = useRef<View>(null);
   useEffect(() => () => setHomeLogo(null), []);
@@ -15,7 +15,7 @@ export function HomeLogo() {
       ref={ref}
       collapsable={false}
       onLayout={() => setHomeLogo(ref.current)}
-      style={[styles.box, !launched && styles.hidden]}
+      style={[styles.box, height !== 30 && { height, width: Math.round(height * 3.4) }, !launched && styles.hidden]}
     >
       <Image
         source={require('../../assets/images/logo/quinckle crew logo header.webp')}
