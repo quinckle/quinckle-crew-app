@@ -42,6 +42,18 @@ const MOCK_CREDENTIALS: Record<string, { otp: string; role: 'staff' | 'cook' }> 
 
 type Step = 'welcome' | 'phone' | 'otp' | 'setup' | 'invite';
 
+/** The server's own words for send failures ("Try again in 25 min."). */
+function sendErrorText(e: unknown): string {
+  const code: string = (e as any)?.code ?? '';
+  const msg: string = (e as any)?.message ?? '';
+  if ((code === 'OTP_RATE_LIMIT' || code === 'OTP_SEND_FAILED') && msg) return msg;
+  if (code === 'OTP_RATE_LIMIT') return 'Too many codes sent to this number. Please wait and try again.';
+  if (code === 'OTP_SEND_FAILED') return 'Could not send the code. Please try again in a minute.';
+  // Anything else the server said (e.g. its per-device rate limit, "warming up").
+  if (msg && !/network request failed|failed to fetch|aborted|timed? ?out/i.test(msg)) return msg;
+  return 'Could not connect to server. Check your connection and try again.';
+}
+
 export default function LoginScreen() {
   const { isWide } = useResponsive();
   const { login } = useAuth();
@@ -58,6 +70,10 @@ export default function LoginScreen() {
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  // Which channel carried the last code, and whether the server can send on
+  // WhatsApp (older servers don't say: no WhatsApp option then).
+  const [sentVia, setSentVia] = useState<'sms' | 'whatsapp'>('sms');
+  const [whatsappAvailable, setWhatsappAvailable] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
   // Set while a code is being checked: the boxes are animating.
   const [check, setCheck] = useState<'checking' | 'verified' | 'wrong' | null>(null);
@@ -138,7 +154,9 @@ export default function LoginScreen() {
       setError('');
       setIsLoading(true);
       try {
-        await crewAuth.sendOtp(`+91${phone}`);
+        const res = await crewAuth.sendOtp(`+91${phone}`, 'sms');
+        setSentVia(res?.data?.channel ?? 'sms');
+        setWhatsappAvailable(res?.data?.whatsappAvailable === true);
         setStep('otp');
         setResendCooldown(30);
       } catch (e: any) {
@@ -147,15 +165,8 @@ export default function LoginScreen() {
           setError('You\'re not registered as crew for any restaurant. Ask your manager to add you first.');
         } else if (code === 'INVALID_PHONE') {
           setError('Invalid phone number format.');
-        } else if (code === 'OTP_RATE_LIMIT') {
-          setError('Too many requests. Please wait and try again.');
-        } else if (code === 'OTP_SEND_FAILED') {
-          // SMS failed but the backend stored the OTP — still advance
-          setStep('otp');
-          setResendCooldown(30);
         } else {
-          // Network error — can't reach server
-          setError('Could not connect to server. Check your connection and try again.');
+          setError(sendErrorText(e));
         }
       } finally {
         setIsLoading(false);
@@ -217,19 +228,25 @@ export default function LoginScreen() {
     }
   };
 
-  const handleResend = async () => {
-    if (resendCooldown > 0 || isLoading) return;
+  // Resend on the same channel, or switch to the other one. Errors are shown:
+  // a silent failure here is how a venue once tapped five times into a lock.
+  const handleResend = async (via: 'sms' | 'whatsapp' = sentVia) => {
+    if (isLoading) return;
+    if (via === sentVia && resendCooldown > 0) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setError('');
     setOtp('');
     setIsLoading(true);
     try {
-      await crewAuth.sendOtp(`+91${phone}`);
+      const res = await crewAuth.sendOtp(`+91${phone}`, via);
+      setSentVia(res?.data?.channel ?? via);
+      if (typeof res?.data?.whatsappAvailable === 'boolean') setWhatsappAvailable(res.data.whatsappAvailable);
+      setResendCooldown(30);
     } catch (e) {
       if (__DEV__) console.warn('[API] resend failed:', e);
+      setError(sendErrorText(e));
     } finally {
       setIsLoading(false);
-      setResendCooldown(30);
     }
   };
 
@@ -285,7 +302,7 @@ export default function LoginScreen() {
         <Text style={[au.subtitle, isWide && au.subtitleWide]}>
           {step === 'phone'
             ? 'We will send a one-time code to your\nregistered number.'
-            : `A ${OTP_LENGTH}-digit code was sent to\n+91 ******${phone.slice(-4)}.`}
+            : `We sent a ${OTP_LENGTH}-digit code ${sentVia === 'whatsapp' ? 'on WhatsApp' : 'by SMS'} to\n+91 ******${phone.slice(-4)}.`}
         </Text>
       </View>
 
@@ -356,12 +373,27 @@ export default function LoginScreen() {
           <TouchableOpacity
             style={styles.resendRow}
             activeOpacity={resendCooldown > 0 ? 1 : 0.7}
-            onPress={handleResend}
+            onPress={() => handleResend(sentVia)}
             disabled={resendCooldown > 0 || isLoading}
           >
             {resendCooldown > 0
               ? <Text style={[styles.resendLink, { color: QuinckleColors.textTertiary }]}>Resend in {resendCooldown}s</Text>
-              : <Text style={styles.resendLink}>Resend OTP</Text>}
+              : <Text style={styles.resendLink}>Resend</Text>}
+          </TouchableOpacity>
+        )}
+        {step === 'otp' && whatsappAvailable && (
+          <TouchableOpacity
+            style={styles.switchChannel}
+            onPress={() => handleResend(sentVia === 'sms' ? 'whatsapp' : 'sms')}
+            disabled={isLoading}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.switchChannelText}>
+              {sentVia === 'sms' ? 'Didn\'t get it? ' : ''}
+              <Text style={styles.resendLink}>
+                {sentVia === 'sms' ? 'Get the code on WhatsApp' : 'Send by SMS instead'}
+              </Text>
+            </Text>
           </TouchableOpacity>
         )}
 
@@ -574,4 +606,6 @@ const styles = StyleSheet.create({
     color: QuinckleColors.primary,
     fontWeight: '600',
   },
+  switchChannel: { alignSelf: 'center', marginBottom: Spacing.lg, paddingVertical: Spacing.xs },
+  switchChannelText: { fontSize: 13, color: QuinckleColors.textSecondary },
 });
