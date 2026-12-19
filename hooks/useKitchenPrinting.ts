@@ -6,11 +6,12 @@
  * A kitchen device may only listen on the kitchen channel, so instead of the
  * waiter channel's live KOT push it fetches the queue when the kitchen hears a
  * new order, when the live connection comes back, and when the app returns to
- * the front. drainPendingPrintJobs de-dupes, so overlapping triggers are safe.
+ * the front. Invoices arrive on the kitchen channel too, with the bill inside. drainPendingPrintJobs de-dupes, so overlapping triggers are safe.
  */
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
 import { printerApi } from '../services/api';
+import { printDispatchedBill } from '../services/printer';
 import { applyAutoPrintSettings, drainPendingPrintJobs, setSinkContext } from '../services/printSink';
 import { subscribeChannel } from '../services/realtime';
 
@@ -34,7 +35,14 @@ export function useKitchenPrinting({ ready, channel, live, venueName }: {
 
   useEffect(() => {
     if (!channel) return;
-    return subscribeChannel(channel, 'new_order', () => void drainPendingPrintJobs());
+    const offOrder = subscribeChannel(channel, 'new_order', () => void drainPendingPrintJobs());
+    // A steward printed an invoice (or a takeaway auto-invoice): the payload is
+    // the finished bill. printDispatchedBill skips printers this tablet doesn't drive.
+    const offBill = subscribeChannel(channel, 'bill_print_request', (data: any) => {
+      if (!data?.jobId || !data?.bill) return;
+      void printDispatchedBill({ jobId: data.jobId, printerId: data.printerId, sessionId: data.sessionId, bill: data.bill });
+    });
+    return () => { offOrder(); offBill(); };
   }, [channel]);
 
   // Back online: print whatever was ordered meanwhile.
