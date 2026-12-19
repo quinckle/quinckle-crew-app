@@ -133,10 +133,12 @@ export function useKitchenQueue() {
     const reload = () => void load();
     const offs = ['new_order', 'item_bumped', 'item_cancelled', 'order_cancelled', 'order_served', 'tickets_changed']
       .map((event) => subscribeChannel(channel, event, reload));
-    // The waiter served a line (or undid it): tick it in place. The last line
-    // also sends order_served, which reloads and drops the ticket.
+    // The waiter served a line: tick it in place. The last line also sends
+    // order_served, which reloads and drops the ticket. An undo reloads: the
+    // ticket may already have left the screen and has to come back.
     offs.push(subscribeChannel(channel, 'item_served', (d: any) => {
       if (!d?.orderId || !d?.itemId) return;
+      if (d.served !== true) { void load(); return; }
       setTickets((prev) => prev && prev.map((t) => (t.order_id !== d.orderId ? t : {
         ...t, items: t.items.map((i) => (i.item_id === d.itemId ? { ...i, served: d.served === true } : i)),
       })));

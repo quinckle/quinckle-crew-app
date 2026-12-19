@@ -74,13 +74,22 @@ function Slot({ x, y, width, leave, onHeight, onGone, children }: {
   useEffect(() => {
     if (!leave) return;
     const hold = leave === 'served' ? SERVED_HOLD_MS : 0;
+    let cancelled = false;
     const t = setTimeout(() => {
       Animated.parallel([
         Animated.timing(fade, { toValue: 0, duration: FADE_MS, easing: Easing.in(Easing.quad), useNativeDriver: native }),
         Animated.timing(shrink, { toValue: 0.96, duration: FADE_MS, easing: Easing.in(Easing.quad), useNativeDriver: native }),
-      ]).start(() => goneRef.current());
+      ]).start(({ finished }) => { if (finished && !cancelled) goneRef.current(); });
     }, hold);
-    return () => clearTimeout(t);
+    // Called off mid-way (a waiter undid the last serve): the card comes back.
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+      Animated.parallel([
+        Animated.timing(fade, { toValue: 1, duration: 200, useNativeDriver: native }),
+        Animated.timing(shrink, { toValue: 1, duration: 200, useNativeDriver: native }),
+      ]).start();
+    };
   }, [leave, fade, shrink]);
 
   return (

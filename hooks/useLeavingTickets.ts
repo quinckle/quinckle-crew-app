@@ -5,6 +5,9 @@
  * A ticket starts leaving the moment every line on it is served (the waiter's
  * last tap), or when it drops out of the queue: as 'served' if all its lines
  * were served, otherwise 'gone' (cancelled, moved), which only fades.
+ *
+ * A waiter can undo the last serve. A ticket that is back in the queue with a
+ * line unserved stops leaving (or comes out of hiding) at once.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Leave } from '../components/kitchen/TicketMasonry';
@@ -31,9 +34,16 @@ export function useLeavingTickets(tickets: KitchenTicket[] | null, scope: string
     const now = new Map(tickets.map((t) => [t.order_id, t]));
     const before = last.current;
     last.current = now;
-    setHidden((prev) => (prev.every((id) => now.has(id)) ? prev : prev.filter((id) => now.has(id))));
+    // Back with a line unserved: an undo. It belongs on screen again.
+    const reopened = (id: string) => { const t = now.get(id); return !!t && !allServed(t); };
+    setHidden((prev) => (prev.every((id) => now.has(id) && !reopened(id)) ? prev : prev.filter((id) => now.has(id) && !reopened(id))));
     setLeaving((prev) => {
       let next = prev;
+      for (const id of Object.keys(prev)) {
+        if (!reopened(id)) continue;
+        if (next === prev) next = { ...prev };
+        delete next[id];
+      }
       const add = (t: KitchenTicket, how: Leave) => {
         if (next[t.order_id]) return;
         if (next === prev) next = { ...prev };
