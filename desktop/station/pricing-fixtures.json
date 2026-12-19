@@ -1,0 +1,706 @@
+[
+ {
+  "name": "unregistered, no charges",
+  "input": {
+   "subtotal": 540
+  },
+  "ctx": {
+   "taxConfig": null,
+   "charges": [],
+   "carriesSessionCharges": true,
+   "coverCount": null
+  },
+  "expected": {
+   "subtotal": 540,
+   "discount": 0,
+   "discountNote": null,
+   "appliedOfferId": null,
+   "charges": [],
+   "chargesTotal": 0,
+   "tax": {
+    "registered": false,
+    "rate": 0,
+    "amount": 0,
+    "cgst": 0,
+    "sgst": 0
+   },
+   "taxLines": [],
+   "tip": 0,
+   "taxOnTop": 0,
+   "coverCount": null,
+   "roundOff": 0,
+   "total": 540,
+   "currency": "INR"
+  }
+ },
+ {
+  "name": "5% exclusive flat rate",
+  "input": {
+   "subtotal": 1180
+  },
+  "ctx": {
+   "taxConfig": {
+    "gstRegistered": true,
+    "taxRate": 5,
+    "pricesIncludeTax": false,
+    "discountBeforeTax": true
+   },
+   "charges": [],
+   "carriesSessionCharges": true,
+   "coverCount": null
+  },
+  "expected": {
+   "subtotal": 1180,
+   "discount": 0,
+   "discountNote": null,
+   "appliedOfferId": null,
+   "charges": [],
+   "chargesTotal": 0,
+   "tax": {
+    "registered": true,
+    "rate": 5,
+    "amount": 59,
+    "cgst": 29.5,
+    "sgst": 29.5
+   },
+   "taxLines": [
+    {
+     "rate": 5,
+     "taxableValue": 1180,
+     "cgst": 29.5,
+     "sgst": 29.5,
+     "amount": 59
+    }
+   ],
+   "tip": 0,
+   "taxOnTop": 59,
+   "coverCount": null,
+   "roundOff": 0,
+   "total": 1239,
+   "currency": "INR"
+  }
+ },
+ {
+  "name": "5% inclusive with discount",
+  "input": {
+   "subtotal": 999,
+   "discountAmount": 100,
+   "discountNote": "Regular"
+  },
+  "ctx": {
+   "taxConfig": {
+    "gstRegistered": true,
+    "taxRate": 5,
+    "pricesIncludeTax": true,
+    "discountBeforeTax": true
+   },
+   "charges": [],
+   "carriesSessionCharges": true,
+   "coverCount": null
+  },
+  "expected": {
+   "subtotal": 999,
+   "discount": 100,
+   "discountNote": "Regular",
+   "appliedOfferId": null,
+   "charges": [],
+   "chargesTotal": 0,
+   "tax": {
+    "registered": true,
+    "rate": 5,
+    "amount": 42.8,
+    "cgst": 21.4,
+    "sgst": 21.4
+   },
+   "taxLines": [
+    {
+     "rate": 5,
+     "taxableValue": 856.2,
+     "cgst": 21.4,
+     "sgst": 21.4,
+     "amount": 42.8
+    }
+   ],
+   "tip": 0,
+   "taxOnTop": 0,
+   "coverCount": null,
+   "roundOff": 0,
+   "total": 899,
+   "currency": "INR"
+  }
+ },
+ {
+  "name": "service charge 10% + packaging fixed, 5%",
+  "input": {
+   "subtotal": 2340,
+   "tipAmount": 50
+  },
+  "ctx": {
+   "taxConfig": {
+    "gstRegistered": true,
+    "taxRate": 5,
+    "pricesIncludeTax": false
+   },
+   "charges": [
+    {
+     "id": "c1",
+     "name": "Service charge",
+     "type": "PERCENT_SUBTOTAL",
+     "value": 10,
+     "applyOn": "SUBTOTAL",
+     "allowOptOut": true
+    },
+    {
+     "id": "c2",
+     "name": "Packaging",
+     "type": "FIXED_PER_ORDER",
+     "value": 20,
+     "applyOn": "SUBTOTAL",
+     "allowOptOut": false,
+     "frequency": "PER_ORDER"
+    }
+   ],
+   "carriesSessionCharges": true,
+   "coverCount": null
+  },
+  "expected": {
+   "subtotal": 2340,
+   "discount": 0,
+   "discountNote": null,
+   "appliedOfferId": null,
+   "charges": [
+    {
+     "id": "c1",
+     "name": "Service charge",
+     "type": "PERCENT_SUBTOTAL",
+     "value": 10,
+     "applyOn": "SUBTOTAL",
+     "amount": 234,
+     "optedOut": false,
+     "isVariable": false,
+     "taxTreatment": "FOLLOW_ITEMS",
+     "taxRate": null,
+     "includesTax": false,
+     "frequency": "PER_SESSION"
+    },
+    {
+     "id": "c2",
+     "name": "Packaging",
+     "type": "FIXED_PER_ORDER",
+     "value": 20,
+     "applyOn": "SUBTOTAL",
+     "amount": 20,
+     "optedOut": false,
+     "isVariable": false,
+     "taxTreatment": "FOLLOW_ITEMS",
+     "taxRate": null,
+     "includesTax": false,
+     "frequency": "PER_ORDER"
+    }
+   ],
+   "chargesTotal": 254,
+   "tax": {
+    "registered": true,
+    "rate": 5,
+    "amount": 129.7,
+    "cgst": 64.85,
+    "sgst": 64.85
+   },
+   "taxLines": [
+    {
+     "rate": 5,
+     "taxableValue": 2594,
+     "cgst": 64.85,
+     "sgst": 64.85,
+     "amount": 129.7
+    }
+   ],
+   "tip": 50,
+   "taxOnTop": 129.7,
+   "coverCount": null,
+   "roundOff": 0.3,
+   "total": 2774,
+   "currency": "INR"
+  }
+ },
+ {
+  "name": "diner opted out of service charge",
+  "input": {
+   "subtotal": 2340,
+   "chargeOptOuts": {
+    "chargeIds": [
+     "c1"
+    ]
+   }
+  },
+  "ctx": {
+   "taxConfig": {
+    "gstRegistered": true,
+    "taxRate": 5
+   },
+   "charges": [
+    {
+     "id": "c1",
+     "name": "Service charge",
+     "type": "PERCENT_SUBTOTAL",
+     "value": 10,
+     "applyOn": "SUBTOTAL",
+     "allowOptOut": true
+    }
+   ],
+   "carriesSessionCharges": true,
+   "coverCount": null
+  },
+  "expected": {
+   "subtotal": 2340,
+   "discount": 0,
+   "discountNote": null,
+   "appliedOfferId": null,
+   "charges": [
+    {
+     "id": "c1",
+     "name": "Service charge",
+     "type": "PERCENT_SUBTOTAL",
+     "value": 10,
+     "applyOn": "SUBTOTAL",
+     "amount": 0,
+     "optedOut": true,
+     "isVariable": false,
+     "taxTreatment": "FOLLOW_ITEMS",
+     "taxRate": null,
+     "includesTax": false,
+     "frequency": "PER_SESSION"
+    }
+   ],
+   "chargesTotal": 0,
+   "tax": {
+    "registered": true,
+    "rate": 5,
+    "amount": 117,
+    "cgst": 58.5,
+    "sgst": 58.5
+   },
+   "taxLines": [
+    {
+     "rate": 5,
+     "taxableValue": 2340,
+     "cgst": 58.5,
+     "sgst": 58.5,
+     "amount": 117
+    }
+   ],
+   "tip": 0,
+   "taxOnTop": 117,
+   "coverCount": null,
+   "roundOff": 0,
+   "total": 2457,
+   "currency": "INR"
+  }
+ },
+ {
+  "name": "per-person cover charge, 4 covers, second order skips it",
+  "input": {
+   "subtotal": 800
+  },
+  "ctx": {
+   "taxConfig": {
+    "gstRegistered": true,
+    "taxRate": 5
+   },
+   "charges": [
+    {
+     "id": "c3",
+     "name": "Cover",
+     "type": "FIXED_PER_PERSON",
+     "value": 50,
+     "applyOn": "SUBTOTAL"
+    }
+   ],
+   "carriesSessionCharges": false,
+   "coverCount": 4
+  },
+  "expected": {
+   "subtotal": 800,
+   "discount": 0,
+   "discountNote": null,
+   "appliedOfferId": null,
+   "charges": [
+    {
+     "id": "c3",
+     "name": "Cover",
+     "type": "FIXED_PER_PERSON",
+     "value": 50,
+     "applyOn": "SUBTOTAL",
+     "amount": 0,
+     "optedOut": false,
+     "isVariable": false,
+     "taxTreatment": "FOLLOW_ITEMS",
+     "taxRate": null,
+     "includesTax": false,
+     "frequency": "PER_SESSION"
+    }
+   ],
+   "chargesTotal": 0,
+   "tax": {
+    "registered": true,
+    "rate": 5,
+    "amount": 40,
+    "cgst": 20,
+    "sgst": 20
+   },
+   "taxLines": [
+    {
+     "rate": 5,
+     "taxableValue": 800,
+     "cgst": 20,
+     "sgst": 20,
+     "amount": 40
+    }
+   ],
+   "tip": 0,
+   "taxOnTop": 40,
+   "coverCount": 4,
+   "roundOff": 0,
+   "total": 840,
+   "currency": "INR"
+  }
+ },
+ {
+  "name": "per-person cover charge, first order",
+  "input": {
+   "subtotal": 800
+  },
+  "ctx": {
+   "taxConfig": {
+    "gstRegistered": true,
+    "taxRate": 5
+   },
+   "charges": [
+    {
+     "id": "c3",
+     "name": "Cover",
+     "type": "FIXED_PER_PERSON",
+     "value": 50,
+     "applyOn": "SUBTOTAL"
+    }
+   ],
+   "carriesSessionCharges": true,
+   "coverCount": 4
+  },
+  "expected": {
+   "subtotal": 800,
+   "discount": 0,
+   "discountNote": null,
+   "appliedOfferId": null,
+   "charges": [
+    {
+     "id": "c3",
+     "name": "Cover",
+     "type": "FIXED_PER_PERSON",
+     "value": 50,
+     "applyOn": "SUBTOTAL",
+     "amount": 200,
+     "optedOut": false,
+     "isVariable": false,
+     "taxTreatment": "FOLLOW_ITEMS",
+     "taxRate": null,
+     "includesTax": false,
+     "frequency": "PER_SESSION"
+    }
+   ],
+   "chargesTotal": 200,
+   "tax": {
+    "registered": true,
+    "rate": 5,
+    "amount": 50,
+    "cgst": 25,
+    "sgst": 25
+   },
+   "taxLines": [
+    {
+     "rate": 5,
+     "taxableValue": 1000,
+     "cgst": 25,
+     "sgst": 25,
+     "amount": 50
+    }
+   ],
+   "tip": 0,
+   "taxOnTop": 50,
+   "coverCount": 4,
+   "roundOff": 0,
+   "total": 1050,
+   "currency": "INR"
+  }
+ },
+ {
+  "name": "rate-wise items 5/18/exempt, discount after tax",
+  "input": {
+   "subtotal": 1500,
+   "discountAmount": 150,
+   "taxableItems": [
+    {
+     "taxableValue": 700,
+     "taxRatePercent": 5
+    },
+    {
+     "taxableValue": 500,
+     "taxRatePercent": 18
+    },
+    {
+     "taxableValue": 300,
+     "taxCategory": "EXEMPT"
+    }
+   ]
+  },
+  "ctx": {
+   "taxConfig": {
+    "gstRegistered": true,
+    "taxRate": 5,
+    "discountBeforeTax": false
+   },
+   "charges": [
+    {
+     "id": "c1",
+     "name": "Service charge",
+     "type": "PERCENT_SUBTOTAL",
+     "value": 5,
+     "applyOn": "SUBTOTAL",
+     "taxTreatment": "FOLLOW_ITEMS"
+    }
+   ],
+   "carriesSessionCharges": true,
+   "coverCount": null
+  },
+  "expected": {
+   "subtotal": 1500,
+   "discount": 150,
+   "discountNote": null,
+   "appliedOfferId": null,
+   "charges": [
+    {
+     "id": "c1",
+     "name": "Service charge",
+     "type": "PERCENT_SUBTOTAL",
+     "value": 5,
+     "applyOn": "SUBTOTAL",
+     "amount": 75,
+     "optedOut": false,
+     "isVariable": false,
+     "taxTreatment": "FOLLOW_ITEMS",
+     "taxRate": null,
+     "includesTax": false,
+     "frequency": "PER_SESSION"
+    }
+   ],
+   "chargesTotal": 75,
+   "tax": {
+    "registered": true,
+    "rate": 5,
+    "amount": 131.26,
+    "cgst": 65.63,
+    "sgst": 65.63
+   },
+   "taxLines": [
+    {
+     "rate": 0,
+     "taxableValue": 315,
+     "cgst": 0,
+     "sgst": 0,
+     "amount": 0
+    },
+    {
+     "rate": 5,
+     "taxableValue": 735,
+     "cgst": 18.38,
+     "sgst": 18.38,
+     "amount": 36.76
+    },
+    {
+     "rate": 18,
+     "taxableValue": 525,
+     "cgst": 47.25,
+     "sgst": 47.25,
+     "amount": 94.5
+    }
+   ],
+   "tip": 0,
+   "taxOnTop": 131.26,
+   "coverCount": null,
+   "roundOff": -0.26,
+   "total": 1556,
+   "currency": "INR"
+  }
+ },
+ {
+  "name": "fixed-rate and exempt charges, variable override",
+  "input": {
+   "subtotal": 1234
+  },
+  "ctx": {
+   "taxConfig": {
+    "gstRegistered": true,
+    "taxRate": 5,
+    "pricesIncludeTax": true
+   },
+   "charges": [
+    {
+     "id": "c4",
+     "name": "Corkage",
+     "type": "FIXED_PER_ORDER",
+     "value": 200,
+     "applyOn": "SUBTOTAL",
+     "taxTreatment": "FIXED_RATE",
+     "taxRatePercent": 18,
+     "priceIncludesTax": false
+    },
+    {
+     "id": "c5",
+     "name": "Donation",
+     "type": "FIXED_PER_ORDER",
+     "value": 10,
+     "applyOn": "SUBTOTAL",
+     "taxTreatment": "EXEMPT"
+    },
+    {
+     "id": "c6",
+     "name": "Containers",
+     "type": "FIXED_PER_ORDER",
+     "value": 0,
+     "isVariable": true,
+     "applyOn": "SUBTOTAL"
+    }
+   ],
+   "overrideByCharge": {
+    "c6": 35
+   },
+   "carriesSessionCharges": true,
+   "coverCount": null
+  },
+  "expected": {
+   "subtotal": 1234,
+   "discount": 0,
+   "discountNote": null,
+   "appliedOfferId": null,
+   "charges": [
+    {
+     "id": "c4",
+     "name": "Corkage",
+     "type": "FIXED_PER_ORDER",
+     "value": 200,
+     "applyOn": "SUBTOTAL",
+     "amount": 200,
+     "optedOut": false,
+     "isVariable": false,
+     "taxTreatment": "FIXED_RATE",
+     "taxRate": 18,
+     "includesTax": false,
+     "frequency": "PER_SESSION"
+    },
+    {
+     "id": "c5",
+     "name": "Donation",
+     "type": "FIXED_PER_ORDER",
+     "value": 10,
+     "applyOn": "SUBTOTAL",
+     "amount": 10,
+     "optedOut": false,
+     "isVariable": false,
+     "taxTreatment": "EXEMPT",
+     "taxRate": 0,
+     "includesTax": false,
+     "frequency": "PER_SESSION"
+    },
+    {
+     "id": "c6",
+     "name": "Containers",
+     "type": "FIXED_PER_ORDER",
+     "value": 0,
+     "applyOn": "SUBTOTAL",
+     "amount": 35,
+     "optedOut": false,
+     "isVariable": true,
+     "taxTreatment": "FOLLOW_ITEMS",
+     "taxRate": null,
+     "includesTax": true,
+     "frequency": "PER_SESSION"
+    }
+   ],
+   "chargesTotal": 245,
+   "tax": {
+    "registered": true,
+    "rate": 5,
+    "amount": 96.42,
+    "cgst": 48.21,
+    "sgst": 48.21
+   },
+   "taxLines": [
+    {
+     "rate": 5,
+     "taxableValue": 1208.58,
+     "cgst": 30.21,
+     "sgst": 30.21,
+     "amount": 60.42
+    },
+    {
+     "rate": 18,
+     "taxableValue": 200,
+     "cgst": 18,
+     "sgst": 18,
+     "amount": 36
+    }
+   ],
+   "tip": 0,
+   "taxOnTop": 36,
+   "coverCount": null,
+   "roundOff": 0,
+   "total": 1515,
+   "currency": "INR"
+  }
+ },
+ {
+  "name": "round-off paise",
+  "input": {
+   "subtotal": 613
+  },
+  "ctx": {
+   "taxConfig": {
+    "gstRegistered": true,
+    "taxRate": 5
+   },
+   "charges": [],
+   "carriesSessionCharges": true,
+   "coverCount": null
+  },
+  "expected": {
+   "subtotal": 613,
+   "discount": 0,
+   "discountNote": null,
+   "appliedOfferId": null,
+   "charges": [],
+   "chargesTotal": 0,
+   "tax": {
+    "registered": true,
+    "rate": 5,
+    "amount": 30.66,
+    "cgst": 15.33,
+    "sgst": 15.33
+   },
+   "taxLines": [
+    {
+     "rate": 5,
+     "taxableValue": 613,
+     "cgst": 15.33,
+     "sgst": 15.33,
+     "amount": 30.66
+    }
+   ],
+   "tip": 0,
+   "taxOnTop": 30.66,
+   "coverCount": null,
+   "roundOff": 0.34,
+   "total": 644,
+   "currency": "INR"
+  }
+ }
+]

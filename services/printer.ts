@@ -22,13 +22,32 @@ import { profileFromWidth, endFeedMmForWait, DEFAULT_PAPER_WIDTH, type PaperProf
 import { printerApi } from './api';
 import { getPrintDeviceId } from './printDevice';
 import {
-  isUsbSupported,
-  listUsbPrinters,
+  isUsbSupported as nativeUsbSupported,
+  listUsbPrinters as nativeUsbList,
   printUsb as printOverUsb,
   type UsbPrinterDevice,
 } from './usbPrinter';
+// Desktop (Electron) only: on phones every function here is a no-op stub and
+// the native path below is untouched. Metro picks printTransport.web.ts for the
+// desktop build, where the shell renders the same markup and prints it.
+import {
+  capabilities as transportCapabilities,
+  initTransport,
+  isDesktop,
+  isUsbSupported as desktopUsbSupported,
+  listUsbPrinters as desktopUsbList,
+  sendToPrinter,
+} from './printTransport';
 
-export { isUsbSupported, listUsbPrinters, type UsbPrinterDevice };
+export { isDesktop, transportCapabilities as printerCapabilities, type UsbPrinterDevice };
+
+export function isUsbSupported(): boolean {
+  return isDesktop() ? desktopUsbSupported() : nativeUsbSupported();
+}
+
+export function listUsbPrinters(): Promise<UsbPrinterDevice[]> {
+  return isDesktop() ? desktopUsbList() : nativeUsbList();
+}
 
 // ── Storage keys ──────────────────────────────────────────────────────────────
 
@@ -288,6 +307,8 @@ export async function removeLocalPrinter(id: string): Promise<void> {
 // ── Init (call on app launch) ─────────────────────────────────────────────────
 
 export async function initPrinter(): Promise<void> {
+  // Desktop: ask the Electron shell what it can print over. No-op on phones.
+  await initTransport().catch(() => {});
   // One-time cleanup: the legacy failed-print queue was appended to but never
   // drained (the server pull-queue is the real retry path), so stale entries
   // accumulated forever. Remove the key.
@@ -425,6 +446,7 @@ async function requestBluetoothPermissions(): Promise<boolean> {
 // ── scan ──────────────────────────────────────────────────────────────────────
 
 export async function scan(): Promise<BluetoothDevice[]> {
+  if (isDesktop()) return []; // the desktop shell has no Bluetooth printing
   const hasPermission = await requestBluetoothPermissions();
   if (!hasPermission) throw new Error('BLUETOOTH_PERMISSION_DENIED');
 
@@ -566,6 +588,23 @@ async function printRaw(
     // flush time so the whole ticket prints. Tune KOT_END_FEED_MM if needed.
     mmFeedPaper: opts.endWaitMs ? endFeedMmForWait(opts.endWaitMs, profile.dpi) : KOT_END_FEED_MM,
   };
+  if (isDesktop()) {
+    // Same markup, rendered to ESC/POS by the Electron shell (desktop/print/).
+    await sendToPrinter({
+      transport: printer.transport ?? 'bluetooth',
+      payload: text,
+      profile,
+      autoCut: true,
+      openCashbox: false,
+      mmFeedPaper: common.mmFeedPaper,
+      address: printer.address,
+      ip: printer.ip ?? undefined,
+      port: printer.port ?? undefined,
+      vendorId: printer.usbVendorId ?? undefined,
+      productId: printer.usbProductId ?? undefined,
+    });
+    return;
+  }
   if (printer.transport === 'network') {
     if (!printer.ip) throw new Error('PRINTER_NO_IP');
     await ThermalPrinter.printTcp({ ip: printer.ip, port: printer.port ?? 9100, ...common });

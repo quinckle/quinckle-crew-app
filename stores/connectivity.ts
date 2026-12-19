@@ -15,6 +15,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { API_BASE_URL } from '../constants/env';
+import { httpFetch } from '../services/httpClient';
 
 const PROBE_MS = 5000;
 const PROBE_TIMEOUT_MS = 4000;
@@ -55,15 +56,21 @@ function stopProbe() {
 
 async function probeOnce(): Promise<boolean> {
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => { ctrl.abort(); reject(new Error('timeout')); }, PROBE_TIMEOUT_MS);
+  });
   try {
     // Any HTTP answer means the cloud is reachable (even a 5xx is "online").
-    await fetch(`${API_BASE_URL}/api/v1/health`, { method: 'GET', signal: ctrl.signal });
+    // httpFetch, not fetch: on the desktop a plain fetch is blocked by CORS
+    // and would read as "no internet". The race covers a client that ignores
+    // the abort signal.
+    await Promise.race([httpFetch(`${API_BASE_URL}/api/v1/health`, { method: 'GET', signal: ctrl.signal }), timeout]);
     return true;
   } catch {
     return false;
   } finally {
-    clearTimeout(t);
+    if (timer) clearTimeout(timer);
   }
 }
 

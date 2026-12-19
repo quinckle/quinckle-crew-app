@@ -16,6 +16,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QuinckleColors } from '../../constants/Colors';
 import { useConnectivity } from '../../stores/connectivity';
+import { useStation } from '../../services/station';
 
 const ROW_H = 32;
 const BACK_MS = 2500;
@@ -28,6 +29,9 @@ function minutesSince(ms: number, now: number) {
 export function ConnectivityFrame({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const { online, offlineSince, backAt } = useConnectivity();
+  const station = useStation();
+  // A station to bill on, unless the last try to reach it failed.
+  const onStation = station.available && station.reachable !== false;
   const [now, setNow] = useState(() => Date.now());
 
   // Tick for the elapsed time while offline, and to drop "Back online".
@@ -64,7 +68,9 @@ export function ConnectivityFrame({ children }: { children: ReactNode }) {
             <View style={styles.row}>
               <Ionicons name="cloud-offline-outline" size={15} color={QuinckleColors.warning} />
               <Text style={styles.title}>No internet</Text>
-              <Text style={styles.sub} numberOfLines={1}>· QR orders come in when it's back</Text>
+              <Text style={styles.sub} numberOfLines={1}>
+                {onStation ? '· Billing on main station' : "· QR orders come in when it's back"}
+              </Text>
               {offlineSince != null && (
                 <Text style={styles.time}>{minutesSince(offlineSince, now)}</Text>
               )}
