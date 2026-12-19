@@ -5,7 +5,8 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { router } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GhostButton } from '../components/device/DeviceUI';
 import { HomeLogo } from '../components/splash/HomeLogo';
@@ -17,6 +18,9 @@ import { QuinckleColors as C, Spacing } from '../constants/Colors';
 import { useAuth } from '../context/AuthContext';
 import { useKitchenQueue } from '../hooks/useKitchenQueue';
 import { useLeavingTickets } from '../hooks/useLeavingTickets';
+import { useKitchenPrinting } from '../hooks/useKitchenPrinting';
+import { KitchenMenuPage } from '../components/kitchen/KitchenMenuPage';
+import { MenuSlide, type MenuSlideHandle } from '../components/ui/MenuSlide';
 import { useResponsive } from '../hooks/useResponsive';
 import type { KitchenTicket } from '../services/api';
 
@@ -43,10 +47,12 @@ function Clock() {
 export default function KitchenScreen() {
   const insets = useSafeAreaInsets();
   const navHeight = useBottomNavHeight();
+  const menuRef = useRef<MenuSlideHandle>(null);
   const { width } = useResponsive();
   const { device } = useAuth();
   const q = useKitchenQueue();
   const { loadCompleted } = q;
+  useKitchenPrinting({ ready: q.ready, channel: q.channel, live: q.live, venueName: q.venueName });
   const [tab, setTab] = useState<Tab>('active');
   const narrow = width < 640;
 
@@ -102,7 +108,11 @@ export default function KitchenScreen() {
   }));
 
   return (
-    <View style={[st.screen, { paddingTop: insets.top + Spacing.lg }]}>
+    <MenuSlide
+      ref={menuRef}
+      style={[st.screen, { paddingTop: insets.top + Spacing.lg }]}
+      menu={(close) => <KitchenMenuPage onClose={close} deviceName={q.deviceName} venueName={q.venueName} />}
+    >
       <View style={st.bar}>
         <View style={st.title}>
           <HomeLogo height={34} />
@@ -119,6 +129,10 @@ export default function KitchenScreen() {
             </View>
           )}
           <Clock />
+          <TouchableOpacity style={st.menuBtn} onPress={() => menuRef.current?.open()} activeOpacity={0.6}
+            accessibilityRole="button" accessibilityLabel="Menu">
+            <Ionicons name="menu" size={25} color={C.textPrimary} />
+          </TouchableOpacity>
         </View>
       </View>
 
@@ -154,7 +168,7 @@ export default function KitchenScreen() {
         )}
       </View>
       <BottomNavbar activeTab={shownTab} onTabChange={setTab} tabs={navTabs} />
-    </View>
+    </MenuSlide>
   );
 }
 
@@ -166,6 +180,7 @@ const st = StyleSheet.create({
   venue: { color: C.textPrimary, fontSize: 17, fontWeight: '700', letterSpacing: -0.3 },
   device: { color: C.textSecondary, fontSize: 12.5, marginTop: 1 },
   right: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: Spacing.lg },
+  menuBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -10 },
   live: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.success },
   liveText: { color: C.textSecondary, fontSize: 12, fontWeight: '500' },

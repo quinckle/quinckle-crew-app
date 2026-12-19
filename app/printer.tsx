@@ -101,7 +101,9 @@ const ROLE_RESULT: Record<string, { added: string; removed: string }> = {
 
 export default function PrinterScreen() {
   const insets = useSafeAreaInsets();
-  const { staffInfo } = useAuth();
+  const { staffInfo, device } = useAuth();
+  // A Kitchen tablet has no staff member: the server knows it as device:<id>.
+  const myId = staffInfo?.id ?? (device ? `device:${device.id}` : undefined);
 
   const [localStatus, setLocalStatus] = useState<PrinterStatus>(getStatus());
   const [config, setConfig] = useState(getConfig());
@@ -675,7 +677,7 @@ export default function PrinterScreen() {
   // ── Render ─────────────────────────────────────────────────────────────────
 
   const isPairedLocally = localStatus === 'connected' || localStatus === 'disconnected';
-  const serverPairedBySomeoneElse = serverStatus?.paired && serverStatus?.pairedById !== staffInfo?.id;
+  const serverPairedBySomeoneElse = serverStatus?.paired && serverStatus?.pairedById !== myId;
 
   const transportName = (t?: string | null) => {
     const k = String(t ?? '').toLowerCase();

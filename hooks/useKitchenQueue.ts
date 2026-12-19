@@ -182,7 +182,7 @@ export function useKitchenQueue() {
 
   return {
     venueName: venue?.name ?? '', deviceName: device?.name ?? 'Kitchen',
-    tickets: shown, completed, dualChannel, lateTimes, live: live && tickets !== null,
+    tickets: shown, completed, dualChannel, lateTimes, live: live && tickets !== null, ready: opened, channel,
     failed, retry: () => { if (opened) void load(); else setAttempt((n) => n + 1); },
     toggleItem, markAllReady, loadCompleted,
   };
