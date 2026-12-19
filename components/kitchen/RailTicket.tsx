@@ -46,13 +46,19 @@ function Item({ item, onToggle }: { item: KitchenTicketItem; onToggle?: () => vo
         <View style={[st.tick, done && st.tickOn]}>
           {done && <Ionicons name="checkmark" size={18} color={C.background} />}
         </View>
-      ) : <View style={st.bullet} />}
+      ) : (
+        // One fixed slot, so a row does not shift when its dot becomes a tick.
+        <View style={st.mark}>
+          {served
+            ? <Ionicons name="checkmark-circle" size={20} color={C.success} accessibilityLabel="Served" />
+            : <View style={st.bullet} />}
+        </View>
+      )}
       <Text style={[st.qty, done && st.faded]}>{item.qty}×</Text>
       <View style={st.itemText}>
         <Text style={[st.itemName, done && st.itemDone, served && st.itemServed]}>{item.name}</Text>
         {!!detail && <Text style={st.itemDetail}>{detail}</Text>}
       </View>
-      {served && <Ionicons name="checkmark-circle" size={24} color={C.success} accessibilityLabel="Served" />}
     </>
   );
   if (!onToggle) return <View style={st.item}>{body}</View>;
@@ -153,7 +159,8 @@ const st = StyleSheet.create({
   item: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, minHeight: 48, paddingVertical: 6 },
   tick: { width: 28, height: 28, borderRadius: 14, borderWidth: 2, borderColor: C.borderStrong, alignItems: 'center', justifyContent: 'center' },
   tickOn: { backgroundColor: C.success, borderColor: C.success },
-  bullet: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.textMuted, marginHorizontal: 3 },
+  mark: { width: 20, alignItems: 'center' },
+  bullet: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.textMuted },
   qty: { color: C.textPrimary, fontSize: 17, fontWeight: '800', minWidth: 30, fontVariant: ['tabular-nums'] },
   faded: { color: C.textTertiary },
   itemText: { flex: 1 },
