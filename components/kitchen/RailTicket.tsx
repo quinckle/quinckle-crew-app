@@ -51,10 +51,11 @@ function Timer({ since, color }: { since: string; color: string }) {
   const text = s < 3600
     ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
     : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+  const placed = new Date(since).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }).toUpperCase();
   return (
     <View style={st.timer}>
-      <View style={[st.timerDot, { backgroundColor: color }]} />
       <Text style={[st.timerText, { color }]}>{text}</Text>
+      <Text style={st.placedAt}>{placed}</Text>
     </View>
   );
 }
@@ -185,9 +186,9 @@ const st = StyleSheet.create({
   headText: { flex: 1 },
   table: { color: C.textPrimary, fontSize: 30, lineHeight: 34, fontWeight: '800', letterSpacing: -1 },
   order: { color: C.textTertiary, fontSize: 12, marginTop: 3 },
-  timer: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 3 },
-  timerDot: { width: 10, height: 10, borderRadius: 5 },
+  timer: { alignItems: 'flex-end', paddingTop: 3 },
   timerText: { fontSize: 24, lineHeight: 28, fontWeight: '700', letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
+  placedAt: { color: C.textTertiary, fontSize: 12, marginTop: 2, fontVariant: ['tabular-nums'] },
   served: { color: C.textTertiary, fontSize: 13, fontWeight: '600', paddingTop: 9 },
   progress: { height: 3, borderRadius: 2, backgroundColor: C.border, overflow: 'hidden', marginTop: 14, marginBottom: Spacing.sm },
   progressFill: { height: '100%', backgroundColor: C.success },
