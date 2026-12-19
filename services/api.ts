@@ -2155,6 +2155,15 @@ export const printerApi = {
       true,
     ),
 
+  /** KOTs 30 s+ old that no printer has put on paper (empty = venue doesn't auto-print). */
+  unprinted: () =>
+    request<{ success: boolean; data: { printer_name: string | null; orders: { order_id: string; label: string; placed_at: string }[] } }>(
+      'GET', '/api/crew/print/unprinted', undefined, true,
+    ),
+
+  /** Wake the device(s) holding a printer and have them print what they owe. */
+  nudge: () => request<{ success: boolean }>('POST', '/api/crew/print/nudge', {}, true),
+
   /**
    * Request a reprint of an order from any crew device.
    */

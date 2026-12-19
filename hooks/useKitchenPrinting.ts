@@ -14,6 +14,7 @@ import { printerApi } from '../services/api';
 import { printDispatchedBill } from '../services/printer';
 import { applyAutoPrintSettings, drainPendingPrintJobs, setSinkContext } from '../services/printSink';
 import { subscribeChannel } from '../services/realtime';
+import { watchUnprintedKots } from '../services/unprintedKots';
 
 export function useKitchenPrinting({ ready, channel, live, venueName }: {
   /** The kitchen pass is open, so print calls are allowed. */
@@ -42,7 +43,9 @@ export function useKitchenPrinting({ ready, channel, live, venueName }: {
       if (!data?.jobId || !data?.bill) return;
       void printDispatchedBill({ jobId: data.jobId, printerId: data.printerId, sessionId: data.sessionId, bill: data.bill });
     });
-    return () => { offOrder(); offBill(); };
+    const offNudge = subscribeChannel(channel, 'print_nudge', () => void drainPendingPrintJobs());
+    const offUnprinted = watchUnprintedKots(channel);
+    return () => { offOrder(); offBill(); offNudge(); offUnprinted(); };
   }, [channel]);
 
   // Back online: print whatever was ordered meanwhile.

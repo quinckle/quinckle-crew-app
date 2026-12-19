@@ -854,6 +854,22 @@ export async function printDispatchedBill(job: {
   try {
     const result = await printBill(job.bill, { printerId: job.printerId });
     if (result === 'printed') _billsPrinted.set(job.jobId, Date.now() + BILL_RECENT_TTL_MS);
+    // Show it on the device that holds the printer too (a Kitchen tablet has
+    // no other way to say an invoice did not come out), with Reprint.
+    const failureKey = `bill:${job.jobId}`;
+    if (result === 'printed') clearPrintFailure(failureKey);
+    else if (result === 'failed') {
+      const b = job.bill;
+      const where = b.channel && b.channel !== 'DINE_IN'
+        ? `Takeaway${b.pickupToken ? ` ${b.pickupToken}` : ''}`
+        : `Table ${b.tableNumber}`;
+      reportPrintFailure({
+        key: failureKey,
+        label: `Invoice, ${where}`,
+        printerId: job.printerId,
+        retry: async () => (await printDispatchedBill(job)) === 'printed',
+      });
+    }
     const deviceId = await getPrintDeviceId();
     try {
       await printerApi.ackBillPrint(

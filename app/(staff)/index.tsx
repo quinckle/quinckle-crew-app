@@ -41,6 +41,7 @@ import { printBillFromHere, type InvoicePrinterChoice } from '../../services/bil
 import { useInvoicePrinterPicker } from '../../hooks/useInvoicePrinterPicker';
 import type { InvoiceBill } from '../../services/invoiceTemplate';
 import { applyAutoPrintSettings, kotAutoPrintFor, drainPendingPrintJobs, handleSinkSuperseded, watchPrintDispatch } from '../../services/printSink';
+import { watchUnprintedKots } from '../../services/unprintedKots';
 import { getPrintDeviceId } from '../../services/printDevice';
 import type { TakeawayOrder } from '../../services/api';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -1675,11 +1676,13 @@ export default function StaffDashboard() {
     // implementation (see printSink.watchPrintDispatch) so the two dashboards
     // cannot drift apart.
     const offDispatch = watchPrintDispatch(restaurantId);
+    // Tickets no printer put on paper, whoever holds it (services/unprintedKots).
+    const offUnprinted = watchUnprintedKots(`waiter:${restaurantId}`);
 
     return () => {
       Object.values(timers).forEach(clearTimeout);
       off1(); off2(); off3(); off4(); off5(); off6(); off6a(); off6b(); off6c(); off6d(); off6e(); off6f(); off7(); off7b(); off7c(); off8(); off9(); offReprint(); offAutoPrint(); offTakeawayAutoPrint(); offPrintSettings(); offPrinterPaired(); offPrinterUnpaired();
-      offDispatch();
+      offDispatch(); offUnprinted();
     };
   }, [
     staffInfo?.restaurantId,

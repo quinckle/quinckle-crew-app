@@ -240,7 +240,12 @@ export function watchPrintDispatch(restaurantId: string): () => void {
     },
   );
 
-  return () => { offPrintersChanged(); offBillPrint(); };
+  // Someone saw "KOT not printed" and tapped Retry: print what we owe now.
+  const offNudge = subscribeChannel(`partner:${restaurantId}`, 'print_nudge', () => {
+    void drainPendingPrintJobs();
+  });
+
+  return () => { offPrintersChanged(); offBillPrint(); offNudge(); };
 }
 
 /**

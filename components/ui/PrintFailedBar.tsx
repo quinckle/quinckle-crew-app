@@ -2,6 +2,10 @@
  * "Print failed" strip for kitchen tickets that print by themselves
  * (services/printFailures). Sits where the No internet strip sits, below it
  * when both show, and stays until the ticket prints or someone closes it.
+ *
+ * Below it, "KOT not printed" for tickets no printer in the venue put on paper
+ * (services/unprintedKots), with Retry to wake the printer's device. Hidden
+ * while this device has its own failures: that strip already says it.
  */
 
 import { Ionicons } from '@expo/vector-icons';
@@ -10,17 +14,57 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QuinckleColors, Radius } from '../../constants/Colors';
 import { clearAllPrintFailures, retryPrintFailures, usePrintFailures } from '../../services/printFailures';
+import { dismissUnprinted, nudgeUnprinted, useUnprintedKots } from '../../services/unprintedKots';
 
 const ROW_H = 48;
 
 export function PrintFailedFrame({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const { failures, retrying } = usePrintFailures();
-  const visible = failures.length > 0;
+  const unprinted = useUnprintedKots();
+  const showFailed = failures.length > 0;
+  const showUnprinted = !showFailed && unprinted.orders.length > 0;
+  const visible = showFailed || showUnprinted;
 
   return (
     <View style={styles.fill}>
-      {visible && (
+      {showUnprinted && (
+        <View
+          style={[styles.bar, { paddingTop: insets.top, height: insets.top + ROW_H }]}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+        >
+          <View style={styles.row}>
+            <Ionicons name="print-outline" size={17} color={QuinckleColors.warning} />
+            <Text style={styles.title} numberOfLines={1}>
+              KOT not printed
+              <Text style={styles.sub}>
+                {unprinted.orders.length === 1 ? ` · ${unprinted.orders[0].label}` : ` · ${unprinted.orders.length} orders`}
+                {unprinted.printerName ? ` · ${unprinted.printerName}` : ''}
+              </Text>
+            </Text>
+            <TouchableOpacity
+              style={[styles.button, unprinted.nudging && styles.buttonBusy]}
+              onPress={() => void nudgeUnprinted()}
+              disabled={unprinted.nudging}
+              activeOpacity={0.7}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 4 }}
+              accessibilityRole="button"
+            >
+              <Text style={styles.buttonText}>{unprinted.nudging ? 'Trying…' : 'Retry'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={dismissUnprinted}
+              hitSlop={{ top: 12, bottom: 12, left: 4, right: 12 }}
+              accessibilityRole="button"
+              accessibilityLabel="Close KOT not printed message"
+            >
+              <Ionicons name="close" size={18} color={QuinckleColors.textSecondary} />
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+      {showFailed && (
         <View
           style={[styles.bar, { paddingTop: insets.top, height: insets.top + ROW_H }]}
           accessibilityRole="alert"
@@ -31,7 +75,7 @@ export function PrintFailedFrame({ children }: { children: ReactNode }) {
             <Text style={styles.title} numberOfLines={1}>
               Print failed
               <Text style={styles.sub}>
-                {failures.length === 1 ? ` · ${failures[0].label}` : ` · ${failures.length} KOTs`}
+                {failures.length === 1 ? ` · ${failures[0].label}` : ` · ${failures.length} prints`}
               </Text>
             </Text>
             <TouchableOpacity
