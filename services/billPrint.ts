@@ -209,11 +209,9 @@ export async function printBillFromHere(params: {
   if (printsBillLocally()) {
     const result = await printBill(params.bill);
     return {
-      status: result === 'printed' ? 'printed' : 'failed',
+      status: result.status,
       remote: false,
-      message: result === 'printed'
-        ? undefined
-        : 'Could not print the invoice. Check that the printer is nearby and powered on.',
+      message: result.error,
     };
   }
 
@@ -292,7 +290,7 @@ async function printOnChosen(params: {
   const localRun = Promise.all(
     local.map(async (id) => {
       const r = await printBill(params.bill, { printerId: id });
-      results.set(id, r === 'printed' ? { ok: true } : { ok: false, reason: 'did not print — check it is on and has paper' });
+      results.set(id, r.status === 'printed' ? { ok: true } : { ok: false, reason: r.error });
     }),
   );
 
