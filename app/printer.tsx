@@ -31,6 +31,7 @@ import {
   scan,
   unpair,
   printTest,
+  ensureBluetoothPrinter,
   getStatus,
   getConfig,
   isUpiQrEnabled,
@@ -166,7 +167,8 @@ export default function PrinterScreen() {
 
   function showToast(message: string, ok: boolean) {
     setToast({ message, ok });
-    setTimeout(() => setToast(null), 3000);
+    // A failure says what to do about it, so it stays up long enough to read.
+    setTimeout(() => setToast(null), ok ? 3000 : 6000);
   }
 
   // ── Scan ───────────────────────────────────────────────────────────────────
@@ -409,6 +411,16 @@ export default function PrinterScreen() {
     try {
       await printersApi.claimHost(printer.id, await getPrintDeviceId());
       await loadPrinters();
+      // Taking over does not pair this phone with the printer. Say so now, not
+      // when the first bill fails.
+      if (printer.transport === 'BLUETOOTH' && printer.address) {
+        try {
+          await ensureBluetoothPrinter(printer.address);
+        } catch (err: any) {
+          showToast(err.message, false);
+          return;
+        }
+      }
       showToast(`This device now drives ${printer.name}`, true);
     } catch (err: any) {
       showToast(
@@ -426,7 +438,7 @@ export default function PrinterScreen() {
     setBusyPrinterId(printer.id);
     try {
       const result = await printTest({ printerId: printer.id });
-      showToast(result === 'printed' ? `Test sent to ${printer.name}` : `${printer.name} did not respond`, result === 'printed');
+      showToast(result.status === 'printed' ? `Test sent to ${printer.name}` : `${printer.name}: ${result.error}`, result.status === 'printed');
     } finally {
       setBusyPrinterId(null);
     }
@@ -652,11 +664,11 @@ export default function PrinterScreen() {
     setIsTesting(true);
     try {
       const result = await printTest();
-      if (result === 'printed') {
+      if (result.status === 'printed') {
         showToast('Test page printed!', true);
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       } else {
-        showToast('Print failed — check printer connection', false);
+        showToast(result.error ?? 'Print failed — check printer connection', false);
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       }
     } finally {

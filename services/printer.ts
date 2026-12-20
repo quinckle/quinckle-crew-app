@@ -12,7 +12,7 @@
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { PermissionsAndroid, Platform } from 'react-native';
+import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import ThermalPrinter from 'react-native-thermal-printer';
 import { buildKotText, type KotOrder } from './kotTemplate';
 import { buildInvoiceText, billEndWaitMs, type InvoiceBill } from './invoiceTemplate';
@@ -21,6 +21,7 @@ import type { ZReport } from './api';
 import { profileFromWidth, endFeedMmForWait, DEFAULT_PAPER_WIDTH, type PaperProfile } from './paperProfile';
 import { printerApi } from './api';
 import { getPrintDeviceId } from './printDevice';
+import { createBluetoothDevices } from './bluetoothDevices';
 import {
   isUsbSupported,
   listUsbPrinters,
@@ -422,6 +423,42 @@ async function requestBluetoothPermissions(): Promise<boolean> {
   }
 }
 
+// ── Bluetooth, ready to print ────────────────────────────────────────────────
+
+const bluetooth = createBluetoothDevices({
+  listPaired: () => (ThermalPrinter as any).getBluetoothDeviceList(),
+  allowed: async () => {
+    // Before Android 12 printing needs no permission the user can refuse.
+    if (Platform.OS !== 'android' || (Platform.Version as number) < 31) return true;
+    const { BLUETOOTH_CONNECT, BLUETOOTH_SCAN } = PermissionsAndroid.PERMISSIONS;
+    const [connect, search] = await Promise.all([
+      PermissionsAndroid.check(BLUETOOTH_CONNECT), PermissionsAndroid.check(BLUETOOTH_SCAN),
+    ]);
+    if (connect && search) return true;
+    // Android can only ask while someone is looking at the app.
+    return AppState.currentState === 'active' ? requestBluetoothPermissions() : false;
+  },
+});
+
+/** Throws, with words for staff, when this phone can't print to that printer. */
+export async function ensureBluetoothPrinter(address: string): Promise<void> {
+  if (Platform.OS === 'android') await bluetooth.ensure(address);
+}
+
+/** What went wrong, for the person waiting for the paper. */
+function printErrorText(err: any): string {
+  const text = typeof err?.message === 'string' ? err.message : '';
+  if (/unable to connect/i.test(text)) return 'Could not connect. Check the printer is on, nearby and not in use by another phone.';
+  // Codes like PRINTER_NO_IP mean nothing to staff.
+  return text && !/^[A-Z_]+$/.test(text) ? text : 'Check the printer is on and has paper.';
+}
+
+export interface PrintResult {
+  status: 'printed' | 'failed';
+  /** Why it failed, ready to show. */
+  error?: string;
+}
+
 // ── scan ──────────────────────────────────────────────────────────────────────
 
 export async function scan(): Promise<BluetoothDevice[]> {
@@ -436,6 +473,7 @@ export async function scan(): Promise<BluetoothDevice[]> {
         setTimeout(() => reject(new Error('SCAN_TIMEOUT')), 10_000),
       ),
     ]);
+    bluetooth.remember(devices as any[]);
     return (devices as any[]).map((d: any) => ({
       name: d.name ?? d.deviceName ?? 'Unknown',
       address: d.address ?? d.macAddress ?? '',
@@ -580,6 +618,7 @@ async function printRaw(
       ...common,
     });
   } else {
+    await ensureBluetoothPrinter(printer.address);
     await ThermalPrinter.printBluetooth({ macAddress: printer.address, ...common });
   }
 }
@@ -687,9 +726,9 @@ async function printKotOn(
 export async function printBill(
   bill: InvoiceBill,
   opts: { printerId?: string } = {},
-): Promise<'printed' | 'failed'> {
+): Promise<PrintResult> {
   const printer = findPrinter(opts.printerId) ?? billPrinter();
-  if (!printer) return 'failed';
+  if (!printer) return { status: 'failed', error: 'No bill printer on this device.' };
   // Venue settings fill in what the bill does not say. A server-built bill
   // already says (it read the same settings), so it wins.
   const withSettings: InvoiceBill = {
@@ -704,18 +743,18 @@ export async function printBill(
   try {
     const text = buildInvoiceText({ ...billToPrint, logoDataUri }, profile);
     await printRaw(text, printer, { endWaitMs: billEndWaitMs(text, profile) });
-    return 'printed';
-  } catch {
-    if (!logoDataUri) return 'failed';
+    return { status: 'printed' };
+  } catch (err) {
+    if (!logoDataUri) return { status: 'failed', error: printErrorText(err) };
     // The logo is the least-proven part of the bill — never let it cost the
     // customer their bill. The image is converted before anything is sent, so
     // a logo failure has printed nothing yet.
     try {
       const text = buildInvoiceText({ ...billToPrint, logoDataUri: null }, profile);
       await printRaw(text, printer, { endWaitMs: billEndWaitMs(text, profile) });
-      return 'printed';
-    } catch {
-      return 'failed';
+      return { status: 'printed' };
+    } catch (retryErr) {
+      return { status: 'failed', error: printErrorText(retryErr) };
     }
   }
 }
@@ -753,7 +792,7 @@ export async function printDispatchedBill(job: {
 
   _billsInFlight.add(job.jobId);
   try {
-    const result = await printBill(job.bill, { printerId: job.printerId });
+    const { status: result, error } = await printBill(job.bill, { printerId: job.printerId });
     if (result === 'printed') _billsPrinted.set(job.jobId, Date.now() + BILL_RECENT_TTL_MS);
     const deviceId = await getPrintDeviceId();
     try {
@@ -761,7 +800,7 @@ export async function printDispatchedBill(job: {
         {
           jobId: job.jobId,
           status: result === 'printed' ? 'printed' : 'failed',
-          errorMessage: result === 'printed' ? undefined : 'Printer did not accept the bill',
+          errorMessage: error,
           printerId: job.printerId,
           sessionId: job.sessionId,
         },
@@ -842,7 +881,7 @@ export async function printZReport(
 // ── printTest ─────────────────────────────────────────────────────────────────
 
 /** Test one specific printer — the Printers screen offers this per row. */
-export async function printTest(opts: { printerId?: string } = {}): Promise<'printed' | 'failed'> {
+export async function printTest(opts: { printerId?: string } = {}): Promise<PrintResult> {
   const printer = findPrinter(opts.printerId) ?? primaryPrinter();
   const now = new Date().toLocaleTimeString('en-IN', { hour12: false });
   const text = [
@@ -855,9 +894,9 @@ export async function printTest(opts: { printerId?: string } = {}): Promise<'pri
 
   try {
     await printRaw(text, printer);
-    return 'printed';
-  } catch {
-    return 'failed';
+    return { status: 'printed' };
+  } catch (err) {
+    return { status: 'failed', error: printErrorText(err) };
   }
 }
 
