@@ -88,6 +88,7 @@
       "./plugins/withArmOnlyAbis",
       "./plugins/withKotForegroundService",
       "./plugins/withUsbPrinter",
+      "./plugins/withHttpsOnlyCloud",
       "expo-secure-store",
       "react-native-fast-tflite",
       [
