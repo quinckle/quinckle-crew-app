@@ -103,6 +103,8 @@ const MESSAGES: Record<string, string> = {
   PRINTER_NO_HOST: 'The invoice printer is not connected to any device.',
   SESSION_CLOSED: 'This bill is already closed.',
   NO_SNAPSHOT: 'The main station has no menu yet.',
+  STAFF_NOT_FOUND: 'The main station does not know this person yet. Sign in when the internet is back.',
+  NOT_THIS_DEVICE: 'This phone belongs to someone else.',
   OFFLINE_TOO_LONG: 'No internet for 10 days. Finish open bills; new tables need the internet.',
 };
 
@@ -186,9 +188,12 @@ export async function refreshStationPass(
   force = false,
 ): Promise<void> {
   await loadStationPass();
+  // Signed in at the station: the cloud token still belongs to the previous person.
+  if (offlineSignIn) return;
   if (!force && current && current.restaurantId === restaurantId && Date.now() - current.fetchedAt < REFRESH_MS) return;
   try {
     const { data } = await fetchPass();
+    if (offlineSignIn) return;
     if (__DEV__) console.log(`[station] pass: ${data.station && data.pass ? `got one for ${data.station.lanAddress}:${data.station.lanPort}, until ${data.expiresAt}` : 'none (no main station set)'}`);
     if (!data.station || !data.pass || !data.expiresAt) {
       current = null;
@@ -211,8 +216,97 @@ export async function refreshStationPass(
   }
 }
 
+// ── Signed in through the station (no internet at the lock screen) ──────────
+
+/**
+ * True while the person on this device signed in at the station, not the
+ * cloud. Their pass came from the PC, so the online refresh must not replace
+ * it with the previous person's until the cloud sign-in catches up.
+ */
+let offlineSignIn = false;
+export function signedInThroughStation(): boolean {
+  return offlineSignIn;
+}
+
+/** Use the pass the station just gave this person (after a PIN at the lock screen). */
+export async function setOfflineStaffPass(pass: string, expiresAt: string, via: StationPass): Promise<void> {
+  offlineSignIn = true;
+  current = { pass, expiresAt, lanAddress: via.lanAddress, lanPort: via.lanPort, fetchedAt: 0, restaurantId: via.restaurantId };
+  loaded = true;
+  await AsyncStorage.setItem(KEY, JSON.stringify(current)).catch(() => {});
+  emit();
+}
+
+/** The cloud sign-in caught up (or the person left): normal refreshes again. */
+export function endOfflineSignIn(): void {
+  offlineSignIn = false;
+}
+
+// ── The device's own pass: its lock screen, when the internet is down ───────
+
+const DEVICE_KEY = 'stationDevicePass:v1';
+let devicePass: StationPass | null = null;
+let deviceLoaded = false;
+
+async function loadDevicePass(): Promise<void> {
+  if (deviceLoaded) return;
+  deviceLoaded = true;
+  try {
+    const raw = await AsyncStorage.getItem(DEVICE_KEY);
+    if (raw) devicePass = JSON.parse(raw);
+  } catch {
+    // Replaced at the next online refresh.
+  }
+}
+
+/** This device's own pass, if it has a usable one for this venue. */
+export async function usableDevicePass(restaurantId?: string | null): Promise<StationPass | null> {
+  await loadDevicePass();
+  const p = devicePass;
+  if (!p || !p.lanAddress || !p.lanPort) return null;
+  if (restaurantId && p.restaurantId !== restaurantId) return null;
+  if (Date.parse(p.expiresAt) <= Date.now()) return null;
+  // The PC may have moved address since; the person's pass knows the newest.
+  if (current && current.restaurantId === p.restaurantId && current.lanAddress && current.lanAddress !== p.lanAddress) {
+    return { ...p, lanAddress: current.lanAddress };
+  }
+  return p;
+}
+
+/** Fetch the device's own pass while online; keeps the old one on failure. */
+export async function refreshDevicePass(
+  restaurantId: string,
+  fetchPass: () => Promise<{ station: { lanAddress: string | null; lanPort: number | null } | null; pass: string | null; expiresAt?: string }>,
+  force = false,
+): Promise<void> {
+  await loadDevicePass();
+  if (!force && devicePass && devicePass.restaurantId === restaurantId && Date.now() - devicePass.fetchedAt < REFRESH_MS) return;
+  try {
+    const data = await fetchPass();
+    if (!data.station || !data.pass || !data.expiresAt) {
+      devicePass = null;
+      await AsyncStorage.removeItem(DEVICE_KEY);
+      return;
+    }
+    devicePass = {
+      pass: data.pass, expiresAt: data.expiresAt, lanAddress: data.station.lanAddress, lanPort: data.station.lanPort,
+      fetchedAt: Date.now(), restaurantId,
+    };
+    await AsyncStorage.setItem(DEVICE_KEY, JSON.stringify(devicePass));
+  } catch {
+    // Offline or an older backend: keep whatever we had.
+  }
+}
+
+/** The device was removed or forgotten. */
+export async function clearDevicePass(): Promise<void> {
+  devicePass = null;
+  await AsyncStorage.removeItem(DEVICE_KEY).catch(() => {});
+}
+
 /** Sign-out: the pass belongs to the person, not the device. */
 export async function clearStationPass(): Promise<void> {
+  offlineSignIn = false;
   current = null;
   reachable = null;
   servingSince = null;

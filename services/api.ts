@@ -6,6 +6,7 @@ import { API_BASE_URL } from '../constants/env';
 import { getConnectivity, reportNetworkFailure, reportNetworkOk } from '../stores/connectivity';
 import {
   markStationReachable, needsCloudTill, setStationServing, stationError, stationRoute, stationServing, usableStation, type StationCall,
+  type StationPass,
 } from './station';
 import { stationBase } from './stationHost';
 import { lanFetch } from './lan';
@@ -3031,6 +3032,12 @@ export const crewDevice = {
     return { crewToken: r.data.token, staff: staffFromRaw(r.data.user) };
   },
 
+  /** This device's own pass for the main station: its lock screen when the internet drops. */
+  stationPass: (deviceToken: string) =>
+    request<{ success: boolean; data: { station: { id: string; lanAddress: string | null; lanPort: number | null } | null; pass: string | null; expiresAt?: string } }>(
+      'GET', '/api/crew/device/station-pass', undefined, false, dev(deviceToken),
+    ).then((r) => r.data),
+
   /** A Kitchen device's own pass: opens the queue only, with nobody signed in. */
   openKitchen: (deviceToken: string) =>
     request<{ success: boolean; data: { token: string; device: { id: string; name: string }; restaurant: DeviceVenue } }>(
@@ -3049,4 +3056,50 @@ export const crewDevice = {
   /** Set your PIN the first time, or change it with the current one. */
   setPin: (pin: string, currentPin?: string) =>
     request<{ success: boolean }>('POST', '/api/crew/device/pin', { pin, ...(currentPin ? { currentPin } : {}) }, true),
+};
+
+// ── The lock screen through the main station (no internet) ─────────────────
+
+/**
+ * One call to the station with the device's own pass. Unlike stationRequest it
+ * never marks who the till is: a wrong PIN (401) is about the person, not the
+ * pass, so errors keep their codes for the lock screen.
+ */
+async function lockRequest<T>(p: StationPass, method: 'GET' | 'POST', path: string, body?: object): Promise<T> {
+  const url = `${await stationBase(p)}${path}`;
+  let res: { status: number; json: any } | null = null;
+  try {
+    res = await lanFetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'X-Station-Pass': p.pass },
+      body: body ? JSON.stringify(body) : undefined,
+      timeoutMs: STATION_TIMEOUT_MS,
+    });
+  } catch {
+    res = null;
+  }
+  if (!res) {
+    markStationReachable(false);
+    const err = new Error('The main station is not answering. Check the Wi-Fi.') as Error & { code?: string };
+    err.code = 'STATION_UNREACHABLE';
+    throw err;
+  }
+  markStationReachable(true);
+  if (res.status >= 400 || res.json?.ok === false) {
+    const code: string | undefined = res.json?.error;
+    const err = stationError(code, res.status);
+    if (code === 'USE_CLOUD') err.message = 'Could not sign in. Check the internet.';
+    throw err;
+  }
+  return res.json as T;
+}
+
+export const stationLock = {
+  staff: (p: StationPass) =>
+    lockRequest<{ ok: true; staff: LockScreenStaff[] }>(p, 'GET', '/v1/lock/staff').then((r) => r.staff),
+
+  signIn: async (p: StationPass, staffId: string, pin: string) => {
+    const r = await lockRequest<{ ok: true; pass: string; expiresAt: string; user: RawUser }>(p, 'POST', '/v1/lock/sign-in', { staffId, pin });
+    return { pass: r.pass, expiresAt: r.expiresAt, staff: staffFromRaw(r.user) };
+  },
 };

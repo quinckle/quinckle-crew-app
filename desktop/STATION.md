@@ -134,7 +134,7 @@ make are refused meanwhile (`needsCloudTill`), never sent past the PC.
 **Works:** tables, orders, serve and undo, cancel, payments, takeaway and
 handover, the kitchen screen, KOTs and invoices on whichever device holds the
 printer. **Waits for internet:** QR orders, due (khata), refunds, e-bills,
-offers, discounts, moving or merging tables, a new staff sign-in.
+offers, discounts, moving or merging tables. (Staff sign-in works: §11.)
 
 **Wi-Fi without internet (Android).** Android moves apps to mobile data on such
 a Wi-Fi. `modules/quinckle-lan` sends station requests over the Wi-Fi itself.
@@ -152,3 +152,35 @@ the PC in the router is still better.
 first start Windows asks whether to allow the app on the network: allow
 "Private networks", or no device can reach it. The router must not isolate
 Wi-Fi clients from each other (guest networks do).
+
+## 11. Signing in with a PIN without internet (21 Dec 2026)
+
+A shared tablet locks after 2 minutes idle, so the next person must be able to
+sign in during an outage too.
+
+**The device's own pass.** While online, every paired device except a kitchen
+one keeps a pass of its own (`GET /api/crew/device/station-pass`, role
+`DEVICE`, 14 days; `services/station.ts` `refreshDevicePass`). A personal
+phone's pass names its owner. The station lets this pass do two things and
+nothing else: `GET /v1/lock/staff` and `POST /v1/lock/sign-in`
+(`desktop/station/lock.js`), and only while the PC is the till.
+
+**The PIN check.** The snapshot carries each active staffer's PIN hash (the
+same one-way scrypt hash the cloud keeps) and their capabilities. The PC
+checks the PIN itself; 5 wrong tries lock that person out for 15 minutes, as
+in the cloud. The hashes never leave the PC: `/v1/snapshot` strips them (and
+phone numbers) before a device sees it. A right PIN gets a station pass for
+that person (24 h), so their orders carry their name.
+
+**On the device.** The lock screen asks the cloud first. With no answer at all
+it asks the PC (staff list, then PIN) and says "No internet. Signing in
+through the main station." The person then works through the PC. The cloud
+token underneath still belongs to the previous person, so nothing is saved
+(a restart comes back to the lock screen), and the PIN is kept in memory only.
+When the internet is back the app signs the same person in to the cloud with
+it; if that PIN no longer works, the device goes to the lock screen.
+
+**Worth knowing.** Anyone who copies the PC's data folder could try all
+10,000 four-digit PINs against those hashes. The PC already holds the venue's
+pass secret, so it must be looked after anyway; it is the owner's counter PC.
+

@@ -12,7 +12,10 @@ import { setRealtimeAuth, disconnectRealtime } from '../services/realtime';
 import { heartbeatCrewPushToken, registerCrewPushNotifications } from '../services/pushNotifications';
 import { setSinkContext, stopPrintSink } from '../services/printSink';
 import { syncStationHost } from '../services/stationHost';
-import { clearStationPass, refreshStationPass } from '../services/station';
+import {
+  clearDevicePass, clearStationPass, endOfflineSignIn, refreshDevicePass, refreshStationPass, setOfflineStaffPass,
+  stationServing, subscribeStation, type StationPass,
+} from '../services/station';
 import { startStationLink } from '../services/stationLink';
 import { subscribeConnectivity, getConnectivity } from '../stores/connectivity';
 
@@ -47,6 +50,13 @@ interface AuthContextType {
   lock: () => void;
   /** Forget the pairing on this device (it was removed, or "use a different account"). */
   forgetDevice: (notice?: string) => void;
+  /**
+   * Signed in at the main station with a PIN while the internet is down. The
+   * cloud sign-in follows by itself once the internet is back.
+   */
+  loginThroughStation: (role: 'staff' | 'cook', staff: StaffInfo, pin: string, pass: { pass: string; expiresAt: string }, via: StationPass) => Promise<void>;
+  /** True until that cloud sign-in has happened. */
+  signedInOffline: boolean;
 }
 
 // SecureStore keeps the JWT in the iOS Keychain / Android Keystore — readable
@@ -176,8 +186,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [deviceToken, setDeviceToken] = useState<string | null>(null);
   const [locked, setLocked] = useState(false);
   // The 401 callback is registered once; read live values through refs.
-  const live = useRef({ device, venue, deviceToken, staffInfo });
-  live.current = { device, venue, deviceToken, staffInfo };
+  const live = useRef({ device, venue, deviceToken, staffInfo, role });
+  live.current = { device, venue, deviceToken, staffInfo, role };
+  /** The PIN typed at the station, kept in memory until the cloud sign-in catches up. */
+  const offlinePin = useRef<{ staffId: string; pin: string } | null>(null);
+  const [signedInOffline, setSignedInOffline] = useState(false);
 
   useEffect(() => {
     let settled = false;
@@ -235,6 +248,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const login = (selectedRole: Role, token?: string, staff?: StaffInfo) => {
     setRole(selectedRole);
     if (token) {
+      // A real cloud session now: the station sign-in (if any) is done.
+      endOfflineSignIn();
+      offlinePin.current = null;
+      setSignedInOffline(false);
       setCrewTokenState(token);
       setCrewToken(token);
       if (staff?.id) {
@@ -261,8 +278,28 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     router.replace(nextRole === 'cook' ? '/(cook)' : '/(staff)');
   };
 
+  /**
+   * PIN checked by the main station: this person works through the PC until
+   * the internet is back. The cloud token underneath still belongs to the
+   * previous person, so nothing is saved (a restart comes back to the lock
+   * screen) and the PIN is kept in memory only, to sign in to the cloud later.
+   */
+  const loginThroughStation = async (
+    selectedRole: 'staff' | 'cook', staff: StaffInfo, pin: string, pass: { pass: string; expiresAt: string }, via: StationPass,
+  ) => {
+    await setOfflineStaffPass(pass.pass, pass.expiresAt, via);
+    offlinePin.current = { staffId: staff.id, pin };
+    setSignedInOffline(true);
+    setRole(selectedRole);
+    setStaffInfo(staff);
+    setSinkContext({ authed: true, restaurantName: staff.restaurantName ?? '' });
+    setLocked(false);
+  };
+
   /** Drop the signed-in person but keep the device paired (and its printing). */
   const endSession = (goTo: '/lock' | '/login') => {
+    offlinePin.current = null;
+    setSignedInOffline(false);
     disconnectRealtime();
     void clearStationPass();
     setRole(null);
@@ -297,6 +334,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const forgetDevice = (notice?: string) => {
     if (notice) setAuthNotice(notice);
+    void clearDevicePass();
     setDevice(null);
     setVenue(null);
     setDeviceToken(null);
@@ -319,6 +357,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   const logoutToLogin = () => {
+    offlinePin.current = null;
+    setSignedInOffline(false);
     disconnectRealtime();
     void clearStationPass();
     // Signal the print sink to shut down its foreground service + notification.
@@ -353,8 +393,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   // Refreshed on sign-in, every few hours, and when the internet comes back.
   const passRestaurantId = staffInfo?.restaurantId ?? null;
   useEffect(() => {
-    if (!crewToken || !passRestaurantId) return;
-    const refresh = (force = false) => refreshStationPass(passRestaurantId, () => crewStation.pass(), force);
+    if ((!crewToken && !signedInOffline) || !passRestaurantId) return;
+    const refresh = async (force = false) => {
+      if (crewToken) await refreshStationPass(passRestaurantId, () => crewStation.pass(), force);
+    };
     void refresh(true);
     let wasOnline = getConnectivity().online;
     const unsub = subscribeConnectivity(() => {
@@ -365,7 +407,56 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     const timer = setInterval(() => { if (getConnectivity().online) void refresh(); }, 30 * 60_000);
     const unlink = startStationLink(() => refresh(true));
     return () => { unsub(); clearInterval(timer); unlink(); };
-  }, [crewToken, passRestaurantId]);
+  }, [crewToken, passRestaurantId, signedInOffline]);
+
+  // A paired shared device keeps a pass of its own, so its lock screen can
+  // sign people in through the main station when the internet is down.
+  const deviceKind = device?.kind;
+  useEffect(() => {
+    if (!deviceToken || !venue?.id || !deviceKind || deviceKind === 'KITCHEN') return;
+    const refresh = (force = false) => refreshDevicePass(venue.id, () => crewDevice.stationPass(deviceToken), force);
+    void refresh();
+    let wasOnline = getConnectivity().online;
+    const unsub = subscribeConnectivity(() => {
+      const online = getConnectivity().online;
+      if (online && !wasOnline) void refresh(true);
+      wasOnline = online;
+    });
+    const timer = setInterval(() => { if (getConnectivity().online) void refresh(); }, 6 * 60 * 60_000);
+    return () => { unsub(); clearInterval(timer); };
+  }, [deviceToken, venue?.id, deviceKind]);
+
+  // Signed in at the station: once the internet is back, sign the same person
+  // in to the cloud with the PIN they typed, so the rest of the app (and the
+  // next refresh) is theirs. A changed PIN or removed person goes to the lock
+  // screen instead.
+  useEffect(() => {
+    if (!signedInOffline || !deviceToken) return;
+    let trying = false;
+    const attempt = async () => {
+      const held = offlinePin.current;
+      if (trying || !held || !getConnectivity().online) return;
+      trying = true;
+      try {
+        const { crewToken: token, staff } = await crewDevice.signIn(deviceToken, held.staffId, held.pin);
+        if (offlinePin.current !== held) return; // someone else signed in meanwhile
+        login(live.current.role ?? 'staff', token, staff);
+      } catch (e: any) {
+        if (offlinePin.current !== held) return;
+        if (e?.code && e.code !== 'USE_CLOUD') {
+          setAuthNotice('The internet is back. Please sign in again.');
+          endSession('/lock');
+        }
+        // No code: still no internet. The next change tries again.
+      } finally {
+        trying = false;
+      }
+    };
+    void attempt();
+    const offNet = subscribeConnectivity(() => { void attempt(); });
+    const offStation = subscribeStation(() => { if (!stationServing()) void attempt(); });
+    return () => { offNet(); offStation(); };
+  }, [signedInOffline, deviceToken]);
 
   // Device sign-in, live: removed / signed out / settings changed arrive as
   // pushes on this device's own channel (no polling). On reconnect we check
@@ -494,6 +585,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       role, staffInfo, crewToken, isRestoring, login, logout, setPhotoUrl,
       switchRole, capabilities, can, canAny,
       device, venue, deviceToken, locked, pairDevice, lock, forgetDevice,
+      loginThroughStation, signedInOffline,
     }}>
       {children}
     </AuthContext.Provider>

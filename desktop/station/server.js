@@ -9,6 +9,10 @@
  *
  *   GET /v1/events?since=&boot=   live updates; held open until something happens
  *
+ *   GET  /v1/lock/staff     a device's own pass (role DEVICE): who can sign in
+ *   POST /v1/lock/sign-in   staffId + PIN → that person's pass (lock.js)
+ *   A device's own pass opens these two and nothing else.
+ *
  * Everything in ROUTES below is served only while the station is the till
  * (`serving`); otherwise it answers USE_CLOUD and devices go to the cloud.
  * A kitchen tablet's pass opens the kitchen and printing routes only.
@@ -19,6 +23,7 @@ const http = require('node:http');
 const { verifyPass } = require('./pass');
 const { BillingError } = require('./billing');
 const { createFloor } = require('./floor');
+const { createLock, publicSnapshot } = require('./lock');
 
 const MAX_BODY = 256 * 1024;
 /** Shorter than any client or router timeout. */
@@ -103,6 +108,7 @@ function readBody(req) {
  */
 function createServer(ctx) {
   const floor = ctx.billing ? createFloor(ctx.billing) : null;
+  const lock = createLock({ store: ctx.store });
   const serving = () => { const st = ctx.status(); return st.serving ?? st.cloudOnline === false; };
   /**
    * Answers by the device's request id. Wi-Fi can drop after the station acted
@@ -135,6 +141,26 @@ function createServer(ctx) {
     const pass = verifyPass(id.passSecret, req.headers['x-station-pass'], id.restaurantId);
     if (!pass) return send(res, 401, { ok: false, error: 'BAD_PASS' });
 
+    // A device's own pass: only the lock screen, and only while this PC is the till.
+    if (pass.role === 'DEVICE' || url.pathname.startsWith('/v1/lock/')) {
+      if (pass.role !== 'DEVICE') return send(res, 403, { ok: false, error: 'DEVICE_ONLY' });
+      const isStaff = req.method === 'GET' && url.pathname === '/v1/lock/staff';
+      const isSignIn = req.method === 'POST' && url.pathname === '/v1/lock/sign-in';
+      if (!isStaff && !isSignIn) return send(res, 403, { ok: false, error: 'LOCK_SCREEN_ONLY' });
+      if (!serving()) { ctx.recheck?.(); return send(res, 409, { ok: false, error: 'USE_CLOUD' }); }
+      try {
+        if (isStaff) return send(res, 200, { ok: true, ...lock.roster(pass) });
+        const b = await readBody(req);
+        return send(res, 200, { ok: true, ...(await lock.signIn(pass, b, { secret: id.passSecret, restaurantId: id.restaurantId })) });
+      } catch (err) {
+        if (!(err instanceof BillingError)) {
+          console.error('[station]', req.method, url.pathname, err);
+          return send(res, 500, { ok: false, error: 'STATION_ERROR' });
+        }
+        return send(res, err.status, { ok: false, error: err.code });
+      }
+    }
+
     if (req.method === 'GET' && url.pathname === '/v1/whoami') {
       return send(res, 200, { ok: true, staffId: pass.sid, name: pass.name, role: pass.role });
     }
@@ -153,7 +179,7 @@ function createServer(ctx) {
     const kitchenPass = pass.role === 'KITCHEN';
     if (!kitchenPass && req.method === 'GET' && url.pathname === '/v1/snapshot') {
       const snap = ctx.store.get('snapshot');
-      return snap ? send(res, 200, { ok: true, takenAt: snap.updatedAt, data: snap.value })
+      return snap ? send(res, 200, { ok: true, takenAt: snap.updatedAt, data: publicSnapshot(snap.value) })
         : send(res, 503, { ok: false, error: 'NO_SNAPSHOT' });
     }
     if (!kitchenPass && req.method === 'GET' && url.pathname === '/v1/open-sessions') {

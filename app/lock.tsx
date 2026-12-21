@@ -4,6 +4,9 @@
  *
  * Locking keeps the previous session alive underneath (printing, realtime)
  * until the next person signs in; their sign-in replaces it on the server.
+ *
+ * No internet: the venue's main station lists the staff and checks the PIN
+ * instead (desktop/STATION.md §11), with this device's own pass.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppState, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -11,7 +14,9 @@ import { LogoLoader } from '@/components/ui/LogoLoader';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { QuinckleColors, Spacing } from '../constants/Colors';
-import { crewDevice, type LockScreenStaff } from '../services/api';
+import { crewDevice, stationLock, type LockScreenStaff, type StaffInfo } from '../services/api';
+import { usableDevicePass, type StationPass } from '../services/station';
+import { getConnectivity } from '../stores/connectivity';
 import { useAuth } from '../context/AuthContext';
 import { landingStackFor } from '../constants/capabilities';
 import { takeAuthNotice } from '../services/deviceSignals';
@@ -30,7 +35,7 @@ function useClock() {
 }
 
 export default function LockScreen() {
-  const { device, venue, deviceToken, login, forgetDevice, pairDevice } = useAuth();
+  const { device, venue, deviceToken, login, forgetDevice, pairDevice, loginThroughStation } = useAuth();
   const { isWide, width } = useResponsive();
   const clock = useClock();
   const [staff, setStaff] = useState<LockScreenStaff[] | null>(null);
@@ -41,12 +46,31 @@ export default function LockScreen() {
   const [shake, setShake] = useState(0);
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState('');
+  /** Set while the staff list came from the main station (no internet). */
+  const [viaStation, setViaStation] = useState<StationPass | null>(null);
+
+  /** No internet: ask the main station for the staff list. True if it answered. */
+  const loadFromStation = useCallback(async (): Promise<boolean> => {
+    const p = await usableDevicePass(venue?.id);
+    if (!p) return false;
+    try {
+      const list = await stationLock.staff(p);
+      setStaff(list);
+      setViaStation(p);
+      setLoadError('');
+      if (device?.kind === 'PERSONAL' && list.length === 1) setPicked((x) => x ?? list[0]);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [venue?.id, device?.kind]);
 
   const load = useCallback(async () => {
     if (!deviceToken) return;
     try {
       const me = await crewDevice.me(deviceToken);
       setStaff(me.staff);
+      setViaStation(null);
       // The owner may have renamed this device or changed its auto-lock.
       if (device && (me.device.autoLock !== device.autoLock || me.device.name !== device.name)) {
         void pairDevice(deviceToken, me.device, me.restaurant, { goToLock: false });
@@ -58,9 +82,10 @@ export default function LockScreen() {
         forgetDevice(`This device was removed from ${venue?.name ?? 'the venue'}.`);
         return;
       }
+      if (!e?.code && (await loadFromStation())) return;
       setLoadError(staff ? '' : 'Could not load staff. Check the internet.');
     }
-  }, [deviceToken, forgetDevice, staff, venue?.name, device, pairDevice]);
+  }, [deviceToken, forgetDevice, staff, venue?.name, device, pairDevice, loadFromStation]);
 
   useEffect(() => { void load(); }, [deviceToken]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -81,15 +106,41 @@ export default function LockScreen() {
     setPicked(s);
   };
 
+  const enter = (info: StaffInfo) => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    const stack = landingStackFor(info.capabilities, info.role);
+    return stack;
+  };
+
+  /** PIN checked by the main station; the cloud sign-in follows once the internet is back. */
+  const throughStation = async (p: StationPass, full: string) => {
+    const r = await stationLock.signIn(p, picked!.id, full);
+    const stack = enter(r.staff);
+    await loginThroughStation(stack, r.staff, full, r, p);
+    router.replace(stack === 'cook' ? '/(cook)' : '/(staff)');
+  };
+
   const submit = async (full: string) => {
     if (!picked || !deviceToken) return;
     setBusy(true);
     try {
-      const { crewToken, staff: info } = await crewDevice.signIn(deviceToken, picked.id, full);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      const stack = landingStackFor(info.capabilities, info.role);
-      login(stack, crewToken, info);
-      router.replace(stack === 'cook' ? '/(cook)' : '/(staff)');
+      // Already known to be without internet: don't wait for the cloud to time out.
+      const direct = viaStation ?? (!getConnectivity().online ? await usableDevicePass(venue?.id) : null);
+      if (direct) {
+        await throughStation(direct, full);
+        return;
+      }
+      try {
+        const { crewToken, staff: info } = await crewDevice.signIn(deviceToken, picked.id, full);
+        const stack = enter(info);
+        login(stack, crewToken, info);
+        router.replace(stack === 'cook' ? '/(cook)' : '/(staff)');
+      } catch (cloudErr: any) {
+        // No answer from the cloud at all: try the main station on the Wi-Fi.
+        const p = !cloudErr?.code ? await usableDevicePass(venue?.id) : null;
+        if (!p) throw cloudErr;
+        await throughStation(p, full);
+      }
     } catch (e: any) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       setPin('');
@@ -159,6 +210,8 @@ export default function LockScreen() {
         </Arrive>
 
         {!!notice && <View style={st.noticeWrap}><Notice text={notice} /></View>}
+
+        {!!viaStation && <View style={st.noticeWrap}><Notice text="No internet. Signing in through the main station." /></View>}
 
         <Text style={st.heading}>Who’s working?</Text>
 
