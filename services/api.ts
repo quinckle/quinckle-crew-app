@@ -935,9 +935,12 @@ export const crewSessions = {
 
 export const crewDiners = {
   lookup: (phone: string) =>
-    request<{ success: boolean; data: { found: boolean; name: string | null; totalSessions: number } }>(
+    request<{ success: boolean; data: { found: boolean; name: string | null; totalSessions: number; /** WhatsApp offers; null or missing = this venue doesn't ask. */ offers?: 'none' | 'yes' | 'stopped' | null } }>(
       'GET', `/api/crew/diners/lookup?phone=${phone.replace(/\D/g, '')}`, undefined, true
     ),
+  /** The guest said yes to WhatsApp offers when asked. */
+  saveOffers: (phone: string, yes: boolean) =>
+    request<{ success: boolean; data: { status: 'YES' | 'NO' | 'STOPPED' } }>('PUT', '/api/crew/diners/offers', { phone, yes }, true),
 };
 
 // ── Crew Memberships (enrol customers into owner-created tiers) ────────────────

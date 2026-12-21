@@ -546,6 +546,9 @@ export default function OrderMenuScreen() {
   const [coLookupFailed, setCoLookupFailed] = useState(false);
   const [coVisits, setCoVisits] = useState<number | null>(null);
   const [coMember, setCoMember] = useState<boolean | null>(null);
+  // WhatsApp offers for this guest. undefined = the venue doesn't ask.
+  const [coOffers, setCoOffers] = useState<'none' | 'yes' | 'saved' | 'stopped' | undefined>(undefined);
+  const offersPhone = useRef('');
   // Brief "order placed" confirmation shown before opening payment collection.
   const [placed, setPlaced] = useState<{
     amount: number;
@@ -930,12 +933,17 @@ export default function OrderMenuScreen() {
   // so a slower membership lookup can't blank out the name field meanwhile.
   const lookupGuest = async (digits: string, opts?: { keepName?: boolean }) => {
     setCoLooking(true);
+    offersPhone.current = digits;
     const [dinerRes, memberRes] = await Promise.allSettled([
       crewDiners.lookup(digits),
       crewMemberships.lookup(digits),
     ]);
     if (dinerRes.status === 'fulfilled') {
-      const { found, name, totalSessions } = dinerRes.value.data;
+      const { found, name, totalSessions, offers } = dinerRes.value.data;
+      // A slow answer for an earlier number must not decide this guest's tick.
+      if (offersPhone.current === digits) {
+        setCoOffers(offers === 'yes' ? 'saved' : offers ?? undefined);
+      }
       if (found) {
         if (!opts?.keepName) setCoName(name ?? '');
         setCoFound(true);
@@ -964,6 +972,7 @@ export default function OrderMenuScreen() {
     LayoutAnimation.configureNext(GUEST_CRM_LAYOUT_PRESET);
     setCoPhone(digits); setCoFound(null); setCoName(''); setCoLookupFailed(false);
     setCoVisits(null); setCoMember(null);
+    offersPhone.current = digits; setCoOffers(undefined);
     if (digits.length === 10) void lookupGuest(digits);
   };
 
@@ -1052,6 +1061,11 @@ export default function OrderMenuScreen() {
       const sid = await resolveSessionId();
       if (guestPhone) {
         crewSessions.saveCustomer(sid, guestPhone, guestName).catch(() => {});
+        if (coOffers === 'yes') {
+          crewDiners.saveOffers(guestPhone, true)
+            .then((r) => setCoOffers(r.data.status === 'STOPPED' ? 'stopped' : 'saved'))
+            .catch(() => {});
+        }
         setSessionCustomerPhone(guestPhone);
         if (guestName) setSessionCustomerName(guestName);
       }
@@ -1643,6 +1657,8 @@ export default function OrderMenuScreen() {
       visits={coVisits}
       member={coMember}
       error={coError}
+      offers={coOffers}
+      onOffersChange={(yes) => setCoOffers(yes ? 'yes' : 'none')}
     />
   );
 

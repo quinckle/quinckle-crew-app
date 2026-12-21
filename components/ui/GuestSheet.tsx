@@ -45,6 +45,9 @@ export interface GuestSheetProps {
   visits: number | null;
   member: boolean | null;
   error: string | null;
+  /** WhatsApp offers from this café. 'stopped' = the guest replied STOP. */
+  offers?: 'none' | 'yes' | 'saved' | 'stopped';
+  onOffersChange?: (yes: boolean) => void;
 }
 
 export function GuestSheet(props: GuestSheetProps) {
@@ -74,7 +77,7 @@ export function GuestSheet(props: GuestSheetProps) {
 }
 
 function GuestForm({
-  onClose, phone, name, onPhoneChange, onNameChange, looking, found, lookupFailed, visits, member, error,
+  onClose, phone, name, onPhoneChange, onNameChange, looking, found, lookupFailed, visits, member, error, offers, onOffersChange,
 }: GuestSheetProps) {
   const complete = phone.length === 10;
   return (
@@ -121,6 +124,35 @@ function GuestForm({
           <Ionicons name="checkmark-circle" size={18} color={QuinckleColors.success} style={{ marginRight: 12 }} />
         )}
       </View>
+
+      {/* Offers — ticked by staff only after the guest says yes */}
+      {offers && complete && !looking && (
+        <TouchableOpacity
+          style={[styles.offerRow, (offers === 'yes' || offers === 'saved') && styles.offerRowOn]}
+          disabled={offers === 'saved' || offers === 'stopped'}
+          onPress={() => onOffersChange?.(offers !== 'yes')}
+          activeOpacity={0.7}
+          accessibilityRole="checkbox"
+          accessibilityLabel="Guest wants offers on WhatsApp"
+          accessibilityState={{ checked: offers === 'yes' || offers === 'saved', disabled: offers === 'saved' || offers === 'stopped' }}
+        >
+          {offers !== 'stopped' && (
+            <View style={[styles.box, (offers === 'yes' || offers === 'saved') && styles.boxOn]}>
+              {(offers === 'yes' || offers === 'saved') && <Ionicons name="checkmark" size={15} color={QuinckleColors.background} />}
+            </View>
+          )}
+          <View style={{ flex: 1 }}>
+            <Text style={styles.offerTitle}>
+              {offers === 'stopped' ? 'No offers for this guest' : 'Guest wants offers on WhatsApp'}
+            </Text>
+            <Text style={styles.offerSub}>
+              {offers === 'stopped' ? 'They replied STOP.'
+                : offers === 'saved' ? 'They already said yes.'
+                : 'Ask first: “Can we send you our offers on WhatsApp?”'}
+            </Text>
+          </View>
+        </TouchableOpacity>
+      )}
 
       {/* CRM — visit history + membership status */}
       {complete && !looking && (found !== null || member !== null) && (
@@ -173,6 +205,16 @@ const styles = StyleSheet.create({
   input: { flex: 1, color: QuinckleColors.textPrimary, fontSize: 15, paddingHorizontal: 12, height: '100%' },
   note: { fontSize: 12, color: QuinckleColors.textMuted, marginTop: 6, fontStyle: 'italic' },
   errorText: { fontSize: 12, color: QuinckleColors.danger, marginTop: 6 },
+
+  offerRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, minHeight: 60, paddingHorizontal: 14, paddingVertical: 10,
+    borderRadius: Radius.lg, borderWidth: 1, borderColor: QuinckleColors.border, backgroundColor: QuinckleColors.surface,
+  },
+  offerRowOn: { borderColor: QuinckleColors.borderStrong },
+  box: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: QuinckleColors.textMuted, alignItems: 'center', justifyContent: 'center' },
+  boxOn: { backgroundColor: QuinckleColors.textPrimary, borderColor: QuinckleColors.textPrimary },
+  offerTitle: { fontSize: 14, fontWeight: '600', color: QuinckleColors.textPrimary },
+  offerSub: { fontSize: 12, color: QuinckleColors.textTertiary, marginTop: 2 },
 
   crmCard: { marginTop: 14, backgroundColor: QuinckleColors.surface, borderRadius: Radius.lg, borderWidth: 1, borderColor: QuinckleColors.border, overflow: 'hidden' },
   crmRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 16 },
