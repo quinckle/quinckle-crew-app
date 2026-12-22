@@ -426,7 +426,7 @@ export function MenuBoard() {
                 })}
               {menuData.length === 0 && (
                 <View style={styles.empty}>
-                  {loadFailed ? <Text style={styles.emptyText}>Couldn't load the menu.</Text> : <EmptyState title="No dishes on the menu yet" body="The owner adds dishes in the Partner app." />}
+                  {loadFailed ? <Text style={styles.emptyText}>{"Couldn't load the menu."}</Text> : <EmptyState title="No dishes on the menu yet" body="The owner adds dishes in the Partner app." />}
                   {loadFailed && (
                     <TouchableOpacity onPress={() => { if (!refreshingMenu) void handleRefreshMenu(); }} style={styles.retry} activeOpacity={0.7}>
                       <Text style={styles.retryText}>Try again</Text>
