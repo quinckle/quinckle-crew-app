@@ -22,7 +22,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import QRCode from 'react-native-qrcode-svg';
 import { useAuth } from '../../context/AuthContext';
-import { crewEbill, crewOrders, crewPayments, crewSessions, restaurantApi, type EbillCredits, type BillBreakdown, type CollectDueOptions, type CollectSplit, type CollectSplitMethod, type CollectTableResult, type CrewOrderPaymentContext, type SessionCollectible } from '../../services/api';
+import { crewEbill, crewWaOffer, type WaOfferState, crewOrders, crewPayments, crewSessions, restaurantApi, type EbillCredits, type BillBreakdown, type CollectDueOptions, type CollectSplit, type CollectSplitMethod, type CollectTableResult, type CrewOrderPaymentContext, type SessionCollectible } from '../../services/api';
 import { BillExplainSheet, explainBreakdown, explainSessionBill, type ExplainedBill } from '../../components/ui/BillExplainSheet';
 import { BottomSheet } from '../../components/ui/BottomSheet';
 import { SwipeConfirm } from '../../components/ui/SwipeConfirm';
@@ -30,6 +30,7 @@ import { SplitSheet, type SplitMethodOption } from '../../components/ui/SplitShe
 import { RisingBar } from '../../components/ui/RisingBar';
 import { HeaderActions, HEADER_ACTIONS_WIDTH, type HeaderAction } from '../../components/ui/HeaderActions';
 import { EbillCard } from '../../components/ui/EbillCard';
+import { OfferCard } from '../../components/ui/OfferCard';
 import { KhataSheet } from '../../components/ui/KhataSheet';
 import { NoteSheet } from '../../components/ui/NoteSheet';
 import { refreshPaymentMethods, startPaymentMethods, usePaymentMethods } from '../../stores/paymentMethods';
@@ -258,6 +259,41 @@ export default function PaymentCollectScreen() {
   }, [sessionId, params.intentId]);
 
   useFocusEffect(useCallback(() => { void syncSessionDue(); }, [syncSessionDue]));
+
+  // ── WhatsApp offer ────────────────────────────────────────────────────────
+  // Found by the bill's phone number and put on by itself the first time the
+  // screen sees it (once: after Remove it stays off). A code works too.
+  const [waOffer, setWaOffer] = useState<WaOfferState | null>(null);
+  const [waOfferBusy, setWaOfferBusy] = useState(false);
+  const [waOfferError, setWaOfferError] = useState<string | null>(null);
+  const waAutoTried = useRef(false);
+  const offerSession = !params.intentId && params.closed !== '1' ? sessionId : '';
+  const changeOffer = useCallback(async (run: () => Promise<WaOfferState>, quiet = false) => {
+    setWaOfferBusy(true);
+    setWaOfferError(null);
+    try {
+      const next = await run();
+      setWaOffer(prev => ({ ...next, enabled: prev?.enabled ?? true }));
+      await syncSessionDue();
+    } catch (e: any) {
+      if (!quiet) setWaOfferError(e?.message ?? 'Could not change the offer');
+    } finally {
+      setWaOfferBusy(false);
+    }
+  }, [syncSessionDue]);
+  useEffect(() => {
+    if (!offerSession) return;
+    let alive = true;
+    crewWaOffer.get(offerSession).then(st => {
+      if (!alive) return;
+      setWaOffer(st);
+      if (st.enabled && !st.applied && st.available?.meetsMinBill && !waAutoTried.current) {
+        waAutoTried.current = true;
+        void changeOffer(() => crewWaOffer.apply(offerSession), true);
+      }
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [offerSession, liveDue?.totalAmount, changeOffer]);
 
   // Moves the table's orders to "waiting for payment" so other devices see it.
   // Payment stays behind the placeholder until this has finished: the server
@@ -944,6 +980,18 @@ export default function PaymentCollectScreen() {
 
         {/* How they're paying. Nothing is recorded from this list — every row
             leads to the same confirm step as before. */}
+        {waOffer?.enabled && (
+          <OfferCard
+            applied={waOffer.applied}
+            available={waOffer.available}
+            busy={waOfferBusy}
+            error={waOfferError}
+            disabled={loading}
+            onRemove={() => changeOffer(() => crewWaOffer.remove(offerSession))}
+            onApply={() => changeOffer(() => crewWaOffer.apply(offerSession))}
+            onCode={code => changeOffer(() => crewWaOffer.apply(offerSession, code))}
+          />
+        )}
         <EbillCard
           open={ebillShown}
           onToggle={() => setEbillOn(on => !on)}

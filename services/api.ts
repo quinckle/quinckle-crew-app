@@ -2908,6 +2908,22 @@ export interface EbillState {
   credits: EbillCredits;
 }
 
+/** A WhatsApp offer the guest got, on this bill. */
+export interface WaOffer {
+  recipientId: string; campaignId: string; title: string; offer: string; code: string;
+  validUntil: string; minBill: number | null; amount: number; meetsMinBill: boolean; via?: 'PHONE' | 'CODE';
+}
+export interface WaOfferState { enabled: boolean; applied: WaOffer | null; available: WaOffer | null }
+export const crewWaOffer = {
+  get: (sessionId: string) =>
+    request<{ success: true; data: WaOfferState }>('GET', `/api/crew/wa-offer/${encodeURIComponent(sessionId)}`, undefined, true).then(r => r.data),
+  /** No code: the offer sent to the bill's phone number. */
+  apply: (sessionId: string, code?: string) =>
+    request<{ success: true; data: WaOfferState }>('POST', `/api/crew/wa-offer/${encodeURIComponent(sessionId)}`, code ? { code } : {}, true).then(r => r.data),
+  remove: (sessionId: string) =>
+    request<{ success: true; data: WaOfferState }>('DELETE', `/api/crew/wa-offer/${encodeURIComponent(sessionId)}`, undefined, true).then(r => r.data),
+};
+
 export const crewEbill = {
   /** Free left this month + top-up balance; `enabled`/`configured` decide whether to offer it at all. */
   summary: () =>
