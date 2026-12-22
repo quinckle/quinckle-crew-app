@@ -19,6 +19,7 @@ import { alertsMuted } from '@/stores/offShift';
 import { installCrashReporting, setCrashRoute } from '@/services/crashReport';
 import CrashScreen from '@/components/ui/CrashScreen';
 import { AutoLockArea } from '@/components/device/AutoLock';
+import { LockedPrinting } from '@/components/device/LockedPrinting';
 import { KeyboardRoot } from '@/components/ui/keyboard';
 
 // A screen that throws while rendering shows this instead of unmounting the
@@ -113,6 +114,8 @@ export default function RootLayout() {
         </PrintFailedFrame>
         </ConnectivityFrame>
         </AutoLockArea>
+        {/* A locked shared device keeps printing behind its lock screen. */}
+        <LockedPrinting />
         {/* The launch logo, until the first screen is ready behind it. */}
         <LaunchSplash />
         {/* "Updating Quinckle Crew" while a pushed update installs, instead of a blank reload. */}
