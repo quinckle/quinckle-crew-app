@@ -194,3 +194,14 @@ still match, neither gets in (`PIN_SHARED`). Wrong tries count per PC: 5, then
 15 minutes. Other staff are refused there (`MANAGERS_ONLY`), and the
 tap-a-name route is closed on it. Shared tablets are unchanged.
 
+**The counter PC prints while locked (22 Dec 2026).** The order screens did
+the printing, and they close when the PC locks, so a locked PC printed
+nothing. `components/device/CounterPcPrinting.tsx` (root layout) now prints
+whenever the counter PC is locked or nobody is signed in: it listens on the
+kitchen channel (new orders, invoices, retries) like a kitchen tablet. With
+the last person's sign-in still valid it uses that; without one it uses the
+PC's own print pass (`POST /api/crew/device/station-print`, a kitchen-type
+token marked `station`, accepted only while that PC is the main station):
+printing and the kitchen channel only. Offline it prints through its own till
+with a KITCHEN station pass.
+

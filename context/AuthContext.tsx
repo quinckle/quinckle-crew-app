@@ -510,6 +510,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       const { device: d, venue: v, staffInfo: s } = live.current;
       if (code === 'DEVICE_REVOKED') {
         forgetDevice(`This device was removed from ${v?.name ?? 'the venue'}.`);
+      } else if (d && !s) {
+        return; // nobody signed in (the counter PC printing on its own pass)
       } else if (d?.kind === 'KITCHEN') {
         return; // its pass ran out; the kitchen screen asks for a new one itself
       } else if (code === 'SIGNED_OUT' && d) {

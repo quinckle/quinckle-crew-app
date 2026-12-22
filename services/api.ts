@@ -19,6 +19,14 @@ let _crewToken: string | null = null;
 let _on401: ((code?: string) => void) | null = null;
 
 export function setCrewToken(token: string | null) { _crewToken = token; }
+/**
+ * The counter PC's own print pass (components/device/CounterPcPrinting.tsx).
+ * Used only when nobody is signed in, and only for printing: the server
+ * refuses it everywhere else.
+ */
+let _printToken: string | null = null;
+export function setPrintToken(token: string | null) { _printToken = token; }
+const PRINT_PATHS = /^\/api\/(crew\/print(\/|$)|crew\/printers(\/|$)|crew\/station-pass(\/|$|\?)|kitchen\/|v1\/realtime\/token)/;
 export function getCrewToken() { return _crewToken; }
 export function setOn401Callback(cb: (code?: string) => void) { _on401 = cb; }
 
@@ -111,7 +119,8 @@ async function request<T>(
   extraHeaders?: Record<string, string>,
 ): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(extraHeaders ?? {}) };
-  if (useAuth && _crewToken) headers['Authorization'] = `Bearer ${_crewToken}`;
+  const authToken = _crewToken ?? (_printToken && PRINT_PATHS.test(path) ? _printToken : null);
+  if (useAuth && authToken) headers['Authorization'] = `Bearer ${authToken}`;
 
   // The venue's PC is the till (or this device has no internet): what the
   // station can do goes there (services/station.ts).
@@ -3041,6 +3050,12 @@ export const crewDevice = {
     );
     return { crewToken: r.data.token, staff: staffFromRaw(r.data.user) };
   },
+
+  /** The counter PC's own print pass: it prints while locked, with nobody signed in. */
+  openStationPrinting: (deviceToken: string) =>
+    request<{ success: boolean; data: { token: string } }>(
+      'POST', '/api/crew/device/station-print', {}, false, dev(deviceToken),
+    ).then((r) => r.data),
 
   /** This device's own pass for the main station: its lock screen when the internet drops. */
   stationPass: (deviceToken: string) =>
