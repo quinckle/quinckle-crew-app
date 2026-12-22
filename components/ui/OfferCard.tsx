@@ -4,6 +4,9 @@
  *   ready     — the guest has an offer that was taken off: Apply puts it back
  *   waiting   — the guest has an offer, but the bill is under its minimum
  *   no offer  — "Have an offer code?" opens a field, like the e-bill number
+ *
+ * `compact` is the table screen's version: a slim row above the total, and
+ * nothing at all when the guest has no offer (codes are typed at payment).
  */
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -21,7 +24,7 @@ const rupees = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 /** "15% off on bills over ₹300" → "15% off". */
 const headline = (o: WaOffer) => o.offer.split(' on bills')[0].replace(/ \(up to .*\)$/, '');
 
-export function OfferCard({ applied, available, busy, error, disabled, onRemove, onApply, onCode }: {
+export function OfferCard({ applied, available, busy, error, disabled, onRemove, onApply, onCode, compact }: {
   applied: WaOffer | null;
   available: WaOffer | null;
   busy: boolean;
@@ -31,7 +34,10 @@ export function OfferCard({ applied, available, busy, error, disabled, onRemove,
   /** Put the guest's own offer on (found by the bill's phone). */
   onApply: () => void;
   onCode: (code: string) => void;
+  compact?: boolean;
 }) {
+  const card = compact ? [s.card, s.cardCompact] : s.card;
+  const row = compact ? [s.row, s.rowCompact] : s.row;
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState('');
   const progress = useRef(new Animated.Value(0)).current;
@@ -46,8 +52,8 @@ export function OfferCard({ applied, available, busy, error, disabled, onRemove,
 
   if (applied) {
     return (
-      <View style={[s.card, disabled && { opacity: 0.5 }]}>
-        <View style={s.row}>
+      <View style={[card, disabled && { opacity: 0.5 }]}>
+        <View style={row}>
           <Ionicons name="pricetag-outline" size={22} color={GREEN} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>{headline(applied)} applied</Text>
@@ -65,8 +71,8 @@ export function OfferCard({ applied, available, busy, error, disabled, onRemove,
 
   if (available && available.meetsMinBill) {
     return (
-      <View style={[s.card, disabled && { opacity: 0.5 }]}>
-        <View style={s.row}>
+      <View style={[card, disabled && { opacity: 0.5 }]}>
+        <View style={row}>
           <Ionicons name="pricetag-outline" size={22} color={GREEN} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>{available.title} offer</Text>
@@ -84,8 +90,8 @@ export function OfferCard({ applied, available, busy, error, disabled, onRemove,
 
   if (available && !available.meetsMinBill) {
     return (
-      <View style={s.card}>
-        <View style={s.row}>
+      <View style={card}>
+        <View style={row}>
           <Ionicons name="pricetag-outline" size={22} color={C.textSecondary} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>{available.title} offer</Text>
@@ -96,9 +102,11 @@ export function OfferCard({ applied, available, busy, error, disabled, onRemove,
     );
   }
 
+  if (compact) return null;
+
   const ready = code.trim().length >= 4;
   return (
-    <View style={[s.card, disabled && { opacity: 0.5 }]}>
+    <View style={[card, disabled && { opacity: 0.5 }]}>
       <TouchableOpacity
         style={s.row}
         onPress={() => { void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setOpen(o => !o); }}
@@ -148,6 +156,8 @@ export function OfferCard({ applied, available, busy, error, disabled, onRemove,
 
 const s = StyleSheet.create({
   card: { marginTop: Spacing.xl, borderRadius: Radius.lg, borderWidth: 1, borderColor: C.border, backgroundColor: C.surface },
+  cardCompact: { marginTop: 0, marginBottom: Spacing.md },
+  rowCompact: { minHeight: 50, paddingVertical: 6 },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, minHeight: 64, paddingHorizontal: Spacing.lg, paddingVertical: Spacing.sm },
   title: { color: C.textPrimary, fontSize: 15, fontWeight: '600' },
   subtitle: { color: C.textTertiary, fontSize: 12, marginTop: 2 },

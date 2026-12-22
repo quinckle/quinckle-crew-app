@@ -14,6 +14,8 @@ import { printBillFromHere, type InvoicePrinterChoice } from '../../services/bil
 import { mergeBillLines } from '../../services/mergeBillLines';
 import { useInvoicePrinterPicker } from '../../hooks/useInvoicePrinterPicker';
 import { loyaltyApi, type CrewLadder } from '../../services/api';
+import { crewWaOffer, type WaOfferState } from '../../services/api';
+import { OfferCard } from '../../components/ui/OfferCard';
 import type { InvoiceBill, LoyaltyNudge } from '../../services/invoiceTemplate';
 import { useAuth } from '../../context/AuthContext';
 import { subscribeChannel } from '../../services/realtime';
@@ -216,6 +218,12 @@ function rememberBill(sessionId: string, bill: SessionBill) {
 
 export default function TableDetail() {
   const insets = useSafeAreaInsets();
+  // WhatsApp offer the guest got (by the bill's phone). Shown above the total;
+  // the code box and the automatic apply live on the payment screen.
+  const [waOffer, setWaOffer] = useState<WaOfferState | null>(null);
+  const [waOfferBusy, setWaOfferBusy] = useState(false);
+  const [waOfferError, setWaOfferError] = useState<string | null>(null);
+  const offerShown = !!waOffer?.enabled && (!!waOffer.applied || !!waOffer.available);
   /**
    * Bottom padding for the docked total/collect bar.
    *
@@ -235,7 +243,7 @@ export default function TableDetail() {
    * that clearance would just move the problem — the nav bar stops covering the
    * button and starts covering the last order line instead.
    */
-  const listBottomPad = 290 + Math.max(0, bottomBarPad - Spacing.xxl);
+  const listBottomPad = 290 + Math.max(0, bottomBarPad - Spacing.xxl) + (offerShown ? 62 : 0);
   // Tablet-landscape: session details + a permanently-visible bill breakdown
   // sit in a left pane, ordered items alone fill the right pane. Phone and
   // tablet-portrait keep the original single-column stack.
@@ -716,6 +724,40 @@ export default function TableDetail() {
 
   const tax = taxTotal;
   const grandTotal = payableTotal;
+
+  // Re-read when the bill changes: a new round can lift it over the offer's minimum.
+  useEffect(() => {
+    if (!sessionId || isPaid) { setWaOffer(null); return; }
+    let alive = true;
+    crewWaOffer.get(sessionId).then(st => { if (alive) setWaOffer(st); }).catch(() => {});
+    return () => { alive = false; };
+  }, [sessionId, isPaid, grandTotal]);
+  const changeOffer = useCallback(async (run: () => Promise<WaOfferState>) => {
+    setWaOfferBusy(true);
+    setWaOfferError(null);
+    try {
+      const next = await run();
+      setWaOffer(prev => ({ ...next, enabled: prev?.enabled ?? true }));
+      await loadBill();
+    } catch (e: any) {
+      setWaOfferError(e?.message ?? 'Could not change the offer');
+    } finally {
+      setWaOfferBusy(false);
+    }
+  }, [loadBill]);
+  const offerCardJsx = offerShown && !isPaid && waOffer ? (
+    <OfferCard
+      compact
+      applied={waOffer.applied}
+      available={waOffer.available}
+      busy={waOfferBusy}
+      error={waOfferError}
+      disabled={false}
+      onRemove={() => changeOffer(() => crewWaOffer.remove(sessionId))}
+      onApply={() => changeOffer(() => crewWaOffer.apply(sessionId))}
+      onCode={() => {}}
+    />
+  ) : null;
 
   const explainedBill = useMemo<ExplainedBill>(() => ({
     items: billableRows.map((i) => ({ key: i.key, name: i.name, modifiersSummary: i.modifiersSummary, price: i.price })),
@@ -2252,6 +2294,7 @@ export default function TableDetail() {
 
             {/* Docked CTA / status */}
             <View style={styles.railFooter}>
+              {offerCardJsx}
               {!isPaid && grandTotal > 0 && orders.length > 0 ? (
                 <TouchableOpacity
                   style={styles.collectBtn}
@@ -2308,6 +2351,7 @@ export default function TableDetail() {
           keeps the full total row since the breakdown lives behind a tap. */}
       {!isWide && (
         <View style={[styles.bottomBar, { paddingBottom: bottomBarPad }]}>
+          {offerCardJsx}
           {!isWide && (
             <TouchableOpacity style={styles.totalRow} activeOpacity={0.85} onPress={() => setIsExpanded(true)}>
               <View>
