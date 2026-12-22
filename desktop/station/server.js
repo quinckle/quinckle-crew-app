@@ -11,6 +11,7 @@
  *
  *   GET  /v1/lock/staff     a device's own pass (role DEVICE): who can sign in
  *   POST /v1/lock/sign-in   staffId + PIN → that person's pass (lock.js)
+ *   POST /v1/lock/pin       the main station only: a manager's PIN alone
  *   A device's own pass opens these two and nothing else.
  *
  * Everything in ROUTES below is served only while the station is the till
@@ -146,12 +147,14 @@ function createServer(ctx) {
       if (pass.role !== 'DEVICE') return send(res, 403, { ok: false, error: 'DEVICE_ONLY' });
       const isStaff = req.method === 'GET' && url.pathname === '/v1/lock/staff';
       const isSignIn = req.method === 'POST' && url.pathname === '/v1/lock/sign-in';
-      if (!isStaff && !isSignIn) return send(res, 403, { ok: false, error: 'LOCK_SCREEN_ONLY' });
+      const isPin = req.method === 'POST' && url.pathname === '/v1/lock/pin';
+      if (!isStaff && !isSignIn && !isPin) return send(res, 403, { ok: false, error: 'LOCK_SCREEN_ONLY' });
       if (!serving()) { ctx.recheck?.(); return send(res, 409, { ok: false, error: 'USE_CLOUD' }); }
       try {
         if (isStaff) return send(res, 200, { ok: true, ...lock.roster(pass) });
         const b = await readBody(req);
-        return send(res, 200, { ok: true, ...(await lock.signIn(pass, b, { secret: id.passSecret, restaurantId: id.restaurantId })) });
+        const who = { secret: id.passSecret, restaurantId: id.restaurantId };
+        return send(res, 200, { ok: true, ...(await (isPin ? lock.managerSignIn(pass, b, who) : lock.signIn(pass, b, who))) });
       } catch (err) {
         if (!(err instanceof BillingError)) {
           console.error('[station]', req.method, url.pathname, err);

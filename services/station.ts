@@ -298,6 +298,22 @@ export async function refreshDevicePass(
   }
 }
 
+/**
+ * True when the device's own pass says this device is the counter PC (the
+ * main station). Read from the pass itself, so it holds with no internet even
+ * before the lock screen has heard it from the cloud.
+ */
+export function isMainStationPass(p: StationPass | null): boolean {
+  const body = p?.pass.split('.')[0];
+  if (!body || typeof atob !== 'function') return false;
+  try {
+    const json = JSON.parse(atob(body.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(body.length / 4) * 4, '=')));
+    return json?.main === true;
+  } catch {
+    return false;
+  }
+}
+
 /** The device was removed or forgotten. */
 export async function clearDevicePass(): Promise<void> {
   devicePass = null;

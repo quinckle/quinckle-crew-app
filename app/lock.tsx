@@ -7,6 +7,9 @@
  *
  * No internet: the venue's main station lists the staff and checks the PIN
  * instead (desktop/STATION.md §11), with this device's own pass.
+ *
+ * The counter PC (the main station itself) shows no names: a manager types
+ * their PIN and that says who it is. Other staff cannot open it.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppState, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -15,7 +18,7 @@ import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { QuinckleColors, Spacing } from '../constants/Colors';
 import { crewDevice, stationLock, type LockScreenStaff, type StaffInfo } from '../services/api';
-import { usableDevicePass, type StationPass } from '../services/station';
+import { isMainStationPass, usableDevicePass, type StationPass } from '../services/station';
 import { getConnectivity } from '../stores/connectivity';
 import { useAuth } from '../context/AuthContext';
 import { landingStackFor } from '../constants/capabilities';
@@ -48,6 +51,12 @@ export default function LockScreen() {
   const [loadError, setLoadError] = useState('');
   /** Set while the staff list came from the main station (no internet). */
   const [viaStation, setViaStation] = useState<StationPass | null>(null);
+  /** This is the counter PC: a PIN pad for managers, no names. */
+  const [passSaysMain, setPassSaysMain] = useState(false);
+  const mainStation = device?.isMainStation === true || passSaysMain;
+  useEffect(() => {
+    void usableDevicePass(venue?.id).then((p) => setPassSaysMain(isMainStationPass(p)));
+  }, [venue?.id]);
 
   /** No internet: ask the main station for the staff list. True if it answered. */
   const loadFromStation = useCallback(async (): Promise<boolean> => {
@@ -72,7 +81,7 @@ export default function LockScreen() {
       setStaff(me.staff);
       setViaStation(null);
       // The owner may have renamed this device or changed its auto-lock.
-      if (device && (me.device.autoLock !== device.autoLock || me.device.name !== device.name)) {
+      if (device && (me.device.autoLock !== device.autoLock || me.device.name !== device.name || !!me.device.isMainStation !== !!device.isMainStation)) {
         void pairDevice(deviceToken, me.device, me.restaurant, { goToLock: false });
       }
       setLoadError('');
@@ -82,10 +91,15 @@ export default function LockScreen() {
         forgetDevice(`This device was removed from ${venue?.name ?? 'the venue'}.`);
         return;
       }
-      if (!e?.code && (await loadFromStation())) return;
+      if (!e?.code && mainStation) {
+        // The PC checks a manager's PIN itself; there is no list to load.
+        const p = await usableDevicePass(venue?.id);
+        if (p) { setViaStation(p); setLoadError(''); return; }
+      }
+      if (!e?.code && !mainStation && (await loadFromStation())) return;
       setLoadError(staff ? '' : 'Could not load staff. Check the internet.');
     }
-  }, [deviceToken, forgetDevice, staff, venue?.name, device, pairDevice, loadFromStation]);
+  }, [deviceToken, forgetDevice, staff, venue?.name, venue?.id, device, pairDevice, loadFromStation, mainStation]);
 
   useEffect(() => { void load(); }, [deviceToken]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -114,14 +128,14 @@ export default function LockScreen() {
 
   /** PIN checked by the main station; the cloud sign-in follows once the internet is back. */
   const throughStation = async (p: StationPass, full: string) => {
-    const r = await stationLock.signIn(p, picked!.id, full);
+    const r = mainStation ? await stationLock.managerSignIn(p, full) : await stationLock.signIn(p, picked!.id, full);
     const stack = enter(r.staff);
     await loginThroughStation(stack, r.staff, full, r, p);
     router.replace(stack === 'cook' ? '/(cook)' : '/(staff)');
   };
 
   const submit = async (full: string) => {
-    if (!picked || !deviceToken) return;
+    if ((!picked && !mainStation) || !deviceToken) return;
     setBusy(true);
     try {
       // Already known to be without internet: don't wait for the cloud to time out.
@@ -131,7 +145,9 @@ export default function LockScreen() {
         return;
       }
       try {
-        const { crewToken, staff: info } = await crewDevice.signIn(deviceToken, picked.id, full);
+        const { crewToken, staff: info } = mainStation
+          ? await crewDevice.managerSignIn(deviceToken, full)
+          : await crewDevice.signIn(deviceToken, picked!.id, full);
         const stack = enter(info);
         login(stack, crewToken, info);
         router.replace(stack === 'cook' ? '/(cook)' : '/(staff)');
@@ -146,7 +162,10 @@ export default function LockScreen() {
       setPin('');
       setShake((n) => n + 1);
       const code = e?.code;
-      if (code === 'PIN_LOCKED_OUT') setMessage('Too many tries. Ask a manager, or wait 15 minutes.');
+      if (code === 'PIN_LOCKED_OUT') setMessage(mainStation ? 'Too many tries. Wait 15 minutes.' : 'Too many tries. Ask a manager, or wait 15 minutes.');
+      else if (code === 'PIN_SHARED') setMessage('Two managers use this PIN. One of them must change it.');
+      else if (code === 'MANAGERS_ONLY') setMessage('Only managers can open this PC.');
+      else if (code === 'INVALID_PIN' && mainStation) setMessage('Wrong PIN. Only managers can open this PC.');
       else if (code === 'NO_PIN') setMessage('No PIN yet. Set one on your own phone, or ask the owner.');
       else if (code === 'DEVICE_REVOKED') forgetDevice(`This device was removed from ${venue?.name ?? 'the venue'}.`);
       else if (code === 'INVALID_PIN') setMessage('Wrong PIN. Try again.');
@@ -157,7 +176,7 @@ export default function LockScreen() {
   };
 
   const onDigit = (d: string) => {
-    if (busy || !picked?.hasPin || pin.length >= PIN_LENGTH) return;
+    if (busy || (!mainStation && !picked?.hasPin) || pin.length >= PIN_LENGTH) return;
     const next = pin + d;
     setPin(next);
     setMessage('');
@@ -166,6 +185,28 @@ export default function LockScreen() {
 
   const columns = useMemo(() => (isWide ? 6 : width >= 600 ? 4 : 3), [isWide, width]);
   const personal = device?.kind === 'PERSONAL';
+
+  // ── The counter PC: a manager's PIN, no names ──
+  if (mainStation) {
+    return (
+      <DeviceScreen style={st.center}>
+        <Arrive style={isWide ? st.pinWide : st.pinTall}>
+          <View style={st.whoCol}>
+            <Text style={st.clock}>{clock}</Text>
+            <Text style={ds.sub}>{venue?.name ?? ''}{device ? ` · ${device.name}` : ''}</Text>
+            {!!notice && <View style={st.noticeWrap}><Notice text={notice} /></View>}
+            {!!viaStation && <View style={st.noticeWrap}><Notice text="No internet. This PC checks the PIN itself." /></View>}
+            <Text style={[st.whoName, { marginTop: Spacing.xxl }]}>Manager PIN</Text>
+            <Text style={[st.whoMsg, message && { color: QuinckleColors.danger }]}>
+              {message || (busy ? 'Signing in…' : 'Only managers can open this PC')}
+            </Text>
+            <PinDots length={pin.length} error={!!message} shakeKey={shake} />
+          </View>
+          <PinPad onDigit={onDigit} onDelete={() => setPin((x) => x.slice(0, -1))} disabled={busy} />
+        </Arrive>
+      </DeviceScreen>
+    );
+  }
 
   // ── PIN entry ──
   if (picked) {

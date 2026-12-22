@@ -6,6 +6,10 @@
  * orders and payments carry their name.
  *
  * Same rules as the cloud: 5 wrong PINs lock that person out for 15 minutes.
+ *
+ * The main station itself (its pass says `main`) shows no names: a manager
+ * types their PIN alone and the PC finds who it is (`managerSignIn`). Wrong
+ * tries there count per device.
  */
 const { scrypt, timingSafeEqual } = require('node:crypto');
 const { signPass } = require('./pass');
@@ -54,6 +58,7 @@ function createLock({ store, now = Date.now }) {
 
   function roster(pass) {
     if (!snapshot()) throw new BillingError('NO_SNAPSHOT', 503);
+    if (pass.main) return { staff: [] }; // a PIN pad, no names
     return {
       staff: visible(pass).map((s) => ({
         id: s.id, name: s.name, role: s.role, designation: s.designation ?? null,
@@ -68,21 +73,50 @@ function createLock({ store, now = Date.now }) {
     const staffId = String(body?.staffId ?? '');
     const pin = body?.pin;
     if (typeof pin !== 'string' || !/^\d{4,8}$/.test(pin)) throw new BillingError('INVALID_PIN_FORMAT');
+    if (pass.main) throw new BillingError('MANAGER_PIN_ONLY', 403);
     if (pass.kind === 'PERSONAL' && pass.own && pass.own !== staffId) throw new BillingError('NOT_THIS_DEVICE', 403);
     const staff = visible(pass).find((s) => s.id === staffId);
     if (!staff) throw new BillingError('STAFF_NOT_FOUND', 404);
     if (!staff.pinHash) throw new BillingError('NO_PIN', 409);
 
-    const f = fails.get(staffId);
-    if (f && f.until > now()) throw new BillingError('PIN_LOCKED_OUT', 423);
-    if (!(await verifyPin(pin, staff.pinHash))) {
-      const count = (f && f.until <= now() && f.count >= MAX_FAILS ? 0 : f?.count ?? 0) + 1;
-      const locked = count >= MAX_FAILS;
-      fails.set(staffId, { count, until: locked ? now() + LOCKOUT_MS : 0 });
-      throw new BillingError(locked ? 'PIN_LOCKED_OUT' : 'INVALID_PIN', locked ? 423 : 401);
-    }
+    checkLock(staffId);
+    if (!(await verifyPin(pin, staff.pinHash))) failed(staffId);
     fails.delete(staffId);
+    return passFor(staff, pass, { secret, restaurantId });
+  }
 
+  function checkLock(key) {
+    const f = fails.get(key);
+    if (f && f.until > now()) throw new BillingError('PIN_LOCKED_OUT', 423);
+  }
+  function failed(key) {
+    const f = fails.get(key);
+    const count = (f && f.until <= now() && f.count >= MAX_FAILS ? 0 : f?.count ?? 0) + 1;
+    const locked = count >= MAX_FAILS;
+    fails.set(key, { count, until: locked ? now() + LOCKOUT_MS : 0 });
+    throw new BillingError(locked ? 'PIN_LOCKED_OUT' : 'INVALID_PIN', locked ? 423 : 401);
+  }
+
+  /** The main station: a manager's PIN alone says who it is. */
+  async function managerSignIn(pass, body, { secret, restaurantId }) {
+    const snap = snapshot();
+    if (!snap) throw new BillingError('NO_SNAPSHOT', 503);
+    if (!pass.main) throw new BillingError('NOT_MAIN_STATION', 403);
+    const pin = body?.pin;
+    if (typeof pin !== 'string' || !/^\d{4,8}$/.test(pin)) throw new BillingError('INVALID_PIN_FORMAT');
+    const key = `device:${pass.sid}`;
+    checkLock(key);
+    const managers = (snap.staff ?? []).filter((s) => s.manager && s.pinHash);
+    const matches = [];
+    for (const m of managers) if (await verifyPin(pin, m.pinHash)) matches.push(m);
+    if (matches.length === 0) failed(key);
+    if (matches.length > 1) throw new BillingError('PIN_SHARED', 409);
+    fails.delete(key);
+    return passFor(matches[0], pass, { secret, restaurantId });
+  }
+
+  function passFor(staff, pass, { secret, restaurantId }) {
+    const snap = snapshot();
     const at = now();
     const exp = at + OFFLINE_PASS_MS;
     return {
@@ -97,13 +131,13 @@ function createLock({ store, now = Date.now }) {
     };
   }
 
-  return { roster, signIn };
+  return { roster, signIn, managerSignIn };
 }
 
 /** The snapshot as devices may see it: never the PIN hashes. */
 function publicSnapshot(value) {
   if (!value || !Array.isArray(value.staff)) return value;
-  return { ...value, staff: value.staff.map(({ pinHash, phone, ...rest }) => rest) };
+  return { ...value, staff: value.staff.map(({ pinHash, phone, manager, ...rest }) => rest) };
 }
 
 module.exports = { createLock, publicSnapshot, verifyPin, OFFLINE_PASS_MS };

@@ -184,3 +184,13 @@ it; if that PIN no longer works, the device goes to the lock screen.
 10,000 four-digit PINs against those hashes. The PC already holds the venue's
 pass secret, so it must be looked after anyway; it is the owner's counter PC.
 
+**The counter PC itself (22 Dec 2026).** The main station is for managers
+(role Manager / ADMIN) only, and its lock screen shows no names: a manager
+types their PIN and that says who it is (`POST /api/crew/device/sign-in-pin`
+online, `POST /v1/lock/pin` offline; its own pass carries `main: true`, and
+`/device/me` returns `isMainStation`). So no two managers of a venue may share
+a PIN: setting one that another manager uses is refused (`PIN_TAKEN`); if two
+still match, neither gets in (`PIN_SHARED`). Wrong tries count per PC: 5, then
+15 minutes. Other staff are refused there (`MANAGERS_ONLY`), and the
+tap-a-name route is closed on it. Shared tablets are unchanged.
+

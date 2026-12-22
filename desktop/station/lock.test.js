@@ -22,6 +22,9 @@ const snapshot = {
   staff: [
     { id: 's1', name: 'Asha', role: 'CASHIER', phone: '9000000001', photoUrl: null, capabilities: ['BILLING'], pinHash: hash('2468') },
     { id: 's2', name: 'Ravi', role: 'STEWARD', phone: '9000000002', photoUrl: null, capabilities: [], pinHash: null },
+    { id: 'm1', name: 'Mona', role: 'ADMIN', manager: true, phone: '9000000003', photoUrl: null, capabilities: ['MENU_EDIT'], pinHash: hash('9090') },
+    { id: 'm2', name: 'Dev', role: 'ADMIN', manager: true, phone: '9000000004', photoUrl: null, capabilities: [], pinHash: hash('7777') },
+    { id: 'm3', name: 'Tara', role: 'ADMIN', manager: true, phone: '9000000005', photoUrl: null, capabilities: [], pinHash: hash('7777') },
   ],
 };
 
@@ -63,7 +66,7 @@ test('a device signs someone in with a PIN, without internet', async () => {
   try {
     const list = await call(port, 'GET', '/v1/lock/staff', devicePass());
     assert.equal(list.status, 200);
-    assert.deepEqual(list.body.staff.map((s) => [s.id, s.hasPin]), [['s1', true], ['s2', false]]);
+    assert.deepEqual(list.body.staff.map((s) => [s.id, s.hasPin]), [['s1', true], ['s2', false], ['m1', true], ['m2', true], ['m3', true]]);
     assert.ok(!JSON.stringify(list.body).includes('scrypt$'), 'no PIN hashes on the wire');
 
     const wrong = await call(port, 'POST', '/v1/lock/sign-in', devicePass(), { staffId: 's1', pin: '1111' });
@@ -138,6 +141,33 @@ test('while the PC still has internet, devices are sent to the cloud', async () 
   try {
     assert.equal((await call(port, 'GET', '/v1/lock/staff', devicePass())).body.error, 'USE_CLOUD');
     assert.equal((await call(port, 'POST', '/v1/lock/sign-in', devicePass(), { staffId: 's1', pin: '2468' })).body.error, 'USE_CLOUD');
+  } finally {
+    server.close();
+  }
+});
+
+test('the main station: no names, a manager\u2019s PIN alone, nobody else', async () => {
+  const { server, port } = await start();
+  try {
+    const pc = devicePass({ sid: 'pc1', main: true });
+    assert.deepEqual((await call(port, 'GET', '/v1/lock/staff', pc)).body.staff, []);
+    // Asha's PIN is right for Asha, but she is not a manager.
+    assert.equal((await call(port, 'POST', '/v1/lock/pin', pc, { pin: '2468' })).body.error, 'INVALID_PIN');
+    const ok = await call(port, 'POST', '/v1/lock/pin', pc, { pin: '9090' });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.user.name, 'Mona');
+    assert.equal(ok.body.user.role, 'ADMIN');
+    assert.equal(verifyPass(SECRET, ok.body.pass, RID).sid, 'm1');
+    // Two managers with one PIN: neither gets in until one changes it.
+    assert.equal((await call(port, 'POST', '/v1/lock/pin', pc, { pin: '7777' })).body.error, 'PIN_SHARED');
+    // The tap-a-name route is closed on the main station.
+    assert.equal((await call(port, 'POST', '/v1/lock/sign-in', pc, { staffId: 's1', pin: '2468' })).body.error, 'MANAGER_PIN_ONLY');
+    // And a shared tablet cannot use the PIN-alone route.
+    assert.equal((await call(port, 'POST', '/v1/lock/pin', devicePass(), { pin: '9090' })).body.error, 'NOT_MAIN_STATION');
+    // Five wrong PINs lock the PC for a while, even for the right one.
+    for (let i = 0; i < 4; i++) await call(port, 'POST', '/v1/lock/pin', pc, { pin: '0000' });
+    assert.equal((await call(port, 'POST', '/v1/lock/pin', pc, { pin: '0000' })).body.error, 'PIN_LOCKED_OUT');
+    assert.equal((await call(port, 'POST', '/v1/lock/pin', pc, { pin: '9090' })).body.error, 'PIN_LOCKED_OUT');
   } finally {
     server.close();
   }

@@ -2952,6 +2952,8 @@ export interface PairedDevice {
   kind: DeviceKind;
   autoLock: AutoLockMode;
   staffMemberId: string | null;
+  /** The counter PC (the venue's main station): a PIN pad for managers, no names. */
+  isMainStation?: boolean;
 }
 
 export interface DeviceVenue { id: string; name: string }
@@ -3032,6 +3034,14 @@ export const crewDevice = {
     return { crewToken: r.data.token, staff: staffFromRaw(r.data.user) };
   },
 
+  /** The main station's lock screen: a manager's PIN alone says who it is. */
+  managerSignIn: async (deviceToken: string, pin: string) => {
+    const r = await request<{ success: boolean; data: { token: string; user: RawUser } }>(
+      'POST', '/api/crew/device/sign-in-pin', { pin }, false, dev(deviceToken),
+    );
+    return { crewToken: r.data.token, staff: staffFromRaw(r.data.user) };
+  },
+
   /** This device's own pass for the main station: its lock screen when the internet drops. */
   stationPass: (deviceToken: string) =>
     request<{ success: boolean; data: { station: { id: string; lanAddress: string | null; lanPort: number | null } | null; pass: string | null; expiresAt?: string } }>(
@@ -3100,6 +3110,12 @@ export const stationLock = {
 
   signIn: async (p: StationPass, staffId: string, pin: string) => {
     const r = await lockRequest<{ ok: true; pass: string; expiresAt: string; user: RawUser }>(p, 'POST', '/v1/lock/sign-in', { staffId, pin });
+    return { pass: r.pass, expiresAt: r.expiresAt, staff: staffFromRaw(r.user) };
+  },
+
+  /** On the main station itself: a manager's PIN alone. */
+  managerSignIn: async (p: StationPass, pin: string) => {
+    const r = await lockRequest<{ ok: true; pass: string; expiresAt: string; user: RawUser }>(p, 'POST', '/v1/lock/pin', { pin });
     return { pass: r.pass, expiresAt: r.expiresAt, staff: staffFromRaw(r.user) };
   },
 };
